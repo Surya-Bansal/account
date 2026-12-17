@@ -109,11 +109,12 @@ one no longer works: under **Settings → Build**, disconnect the repository (or
 and import the new repository with the steps above), then add the three variables again.
 
 If a build fails, the reason is on the build's own page (click the build number under
-**Deployments**). Two common ones:
+**Deployments**). Three common ones:
 
 | Message | Cause |
 | --- | --- |
 | `Failed: root directory not found` | Root directory is set to `/dist` or similar. Clear it. |
+| `Invalid _redirects configuration` | A `_redirects` file is in `public/`. The Workers flow does not use one — `wrangler.jsonc` already serves `index.html` for unknown paths — so delete it. |
 | The site opens in demo mode with sample data | The `VITE_…` variables are missing from the build variables, so add them and retry. |
 
 `wrangler.jsonc` sets the Worker's name to `account`. If you rename the Worker in Cloudflare,
@@ -124,8 +125,11 @@ change `"name"` there to match.
 
 In **Workers & Pages → Pages → Connect to Git**, pick the repository with framework preset
 **None** (or Vite), build command `npm run build` and build output directory `dist`. Add the
-same three variables under **Variables and Secrets**. Deep links are handled by
-`public/_redirects` in this flow.
+same three variables under **Variables and Secrets**.
+
+Pages needs a `public/_redirects` file containing the single line `/* /index.html 200` for deep
+links to work. That file is deliberately not in the repository: the Workers flow rejects it at
+deploy time. Add it only if you switch to Pages.
 </details>
 
 ## Bring in an expense history from another app
