@@ -44,17 +44,23 @@ data that lives only in your browser.
 The app adds its tables to a Supabase project you already have (it does not need one of its own).
 Everything it creates starts with `acct_`, and nothing else in the project is touched.
 
-1. **Say who may sign in.** Open [`supabase/schema.sql`](supabase/schema.sql) and edit step 1:
-   replace the two example e-mail addresses with the real ones, and set each person's name,
-   colour and default currency. Only these addresses can create a login.
-2. **Run the script.** In Supabase: **SQL Editor → New query**, paste the whole file, **Run**.
-   It is safe to run again later.
-3. **Copy your project's API settings.** In Supabase: **Project Settings → API**. You need the
+1. **Open the script in Supabase.** In Supabase: **SQL Editor → New query**. Copy the whole of
+   [`supabase/schema.sql`](supabase/schema.sql) into the query.
+2. **Say who may sign in.** In the query, find step 1 and replace the two example e-mail
+   addresses with the real ones. Set each person's name and colour there too. Only these
+   addresses can create a login.
+3. **Run** the script (**Run**). It is safe to run again later.
+
+> Make the change in the SQL Editor, not in the file on GitHub. This repository is public, so
+> keeping real e-mail addresses out of it is up to you: don't save them into `supabase/schema.sql`.
+
+4. **Copy your project's API settings.** In Supabase: **Project Settings → API**. You need the
    **Project URL** and the **anon public** key.
-4. **Put them in a local file.** Copy `.env.example` to `.env.local` and fill in the two values.
+5. **Put them in a local file.** Copy `.env.example` to `.env.local` and fill in the two values.
    `.env.local` is ignored by git, so it will never be uploaded.
-5. **Sign in.** Run `npm run dev`, open the page, choose **Create account** with an allowed
-   e-mail address. If Supabase asks for e-mail confirmation first, confirm, then sign in.
+6. **Sign in.** Open the site (or run `npm run dev` and open the page), choose **Create account**
+   with an allowed e-mail address. If Supabase asks for e-mail confirmation first, confirm, then
+   sign in.
 
 Each person who signs in gets the profile from step 1, and everyone who can sign in is
 automatically friends with everyone else.

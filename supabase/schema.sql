@@ -6,7 +6,8 @@
 --  that already has other tables: it only creates objects whose names start
 --  with acct_ and it never drops or changes anything else.
 --
---  BEFORE RUNNING: edit the two e-mail addresses in step 1.
+--  BEFORE RUNNING: edit the two e-mail addresses in step 1 — here in the SQL Editor, not in
+--  the file itself, so real addresses never end up in the public repository.
 -- ============================================================================
 
 
