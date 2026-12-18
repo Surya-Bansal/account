@@ -85,7 +85,7 @@ export default function SearchPage() {
       <PageHeader title="Search" onBack={() => navigate(-1)} />
 
       <div className="flex items-center gap-2">
-        <div className="flex h-12 min-w-0 flex-1 items-center gap-2 rounded-xl bg-white px-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.06)] ring-1 ring-line focus-within:ring-2 focus-within:ring-brand/60">
+        <div className="flex h-12 min-w-0 flex-1 items-center gap-2 rounded-xl bg-surface px-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.06)] ring-1 ring-line focus-within:ring-2 focus-within:ring-brand/60">
           <SearchIcon size={18} className="shrink-0 text-gray-400" />
           <input
             autoFocus
@@ -110,7 +110,7 @@ export default function SearchPage() {
           aria-expanded={filtersOpen}
           className={cn(
             'inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-medium ring-1 transition-colors',
-            filtersOpen || active > 0 ? 'bg-gray-900 text-white ring-gray-900' : 'bg-white text-gray-700 ring-line hover:bg-gray-50',
+            filtersOpen || active > 0 ? 'bg-gray-900 text-surface ring-gray-900' : 'bg-surface text-gray-700 ring-line hover:bg-gray-50',
           )}
         >
           <SlidersHorizontal size={14} /> Filters{active > 0 ? ` · ${active}` : ''}
@@ -126,7 +126,7 @@ export default function SearchPage() {
       </div>
 
       {filtersOpen && (
-        <section className="mt-3 space-y-3 rounded-2xl bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
+        <section className="mt-3 space-y-3 rounded-2xl bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
           <div className="grid gap-3 sm:grid-cols-2">
             <SelectField label="Category">
               <Select value={filters.category ?? ''} onChange={(e) => set('category', e.target.value || null)}>
@@ -213,7 +213,7 @@ export default function SearchPage() {
           )}
         </div>
         {filterCount > 0 && (
-          <button type="button" onClick={clearAll} className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-sm font-medium text-brand hover:bg-brand/5">
+          <button type="button" onClick={clearAll} className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-sm font-medium text-brand-ink hover:bg-brand/5">
             <RotateCcw size={14} /> Clear
           </button>
         )}
@@ -235,7 +235,7 @@ export default function SearchPage() {
           />
         </div>
       ) : (
-        <ul className="mt-2 divide-y divide-line/70 overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
+        <ul className="mt-2 divide-y divide-line/70 overflow-hidden rounded-2xl bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
           {results.map((e) => (
             <ExpenseRow key={e.id} expense={e} />
           ))}
@@ -301,7 +301,7 @@ function Chip({ on = false, onClick, children }: { on?: boolean; onClick: () => 
       aria-pressed={on}
       className={cn(
         'inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-3.5 py-1.5 text-sm font-medium ring-1 transition-colors',
-        on ? 'bg-gray-900 text-white ring-gray-900' : 'bg-white text-gray-700 ring-line hover:bg-gray-50',
+        on ? 'bg-gray-900 text-surface ring-gray-900' : 'bg-surface text-gray-700 ring-line hover:bg-gray-50',
       )}
     >
       {children}
@@ -317,7 +317,7 @@ function Toggle({ on, onClick, children }: { on: boolean; onClick: () => void; c
       aria-pressed={on}
       className={cn(
         'inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-medium ring-1 transition-colors',
-        on ? 'bg-brand/10 text-brand ring-brand/40' : 'bg-white text-gray-700 ring-line hover:bg-gray-50',
+        on ? 'bg-brand/10 text-brand-ink ring-brand/40' : 'bg-surface text-gray-700 ring-line hover:bg-gray-50',
       )}
     >
       {children}

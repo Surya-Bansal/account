@@ -7,7 +7,9 @@
 --  with acct_ and it never drops or changes anything else.
 --
 --  BEFORE RUNNING: edit the two e-mail addresses in step 1 — here in the SQL Editor, not in
---  the file itself, so real addresses never end up in the public repository.
+--  the file itself, so real addresses never end up in the public repository. Anyone you want
+--  to join later is invited from the app (Settings → People and sign-in); they need not be
+--  listed here.
 -- ============================================================================
 
 
@@ -210,11 +212,30 @@ create table if not exists public.acct_budgets (
 
 
 -- ----------------------------------------------------------------------------
--- 3. Row-level security
---    Signed-in household members can read everything. All writing goes through
---    acct_bulk_write() below, which checks you are signed in, so the tables
---    themselves are read-only even for them. The public anon key gets nothing.
+-- 3. Who is a household member, and what they may do
+--    Only people with an active profile can see or change anything — not
+--    merely anyone who has an account in this Supabase project. Someone who is
+--    removed keeps their Supabase login, but acct_is_member() is false for them
+--    from then on, so every rule below shuts them out. All writing goes through
+--    acct_bulk_write() below, so the tables themselves are read-only even for
+--    members. The public anon key gets nothing.
 -- ----------------------------------------------------------------------------
+create or replace function public.acct_is_member()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.acct_profiles p
+    where p.user_id = auth.uid() and p.archived_at is null
+  );
+$$;
+
+revoke all on function public.acct_is_member() from anon, public;
+grant execute on function public.acct_is_member() to authenticated;
+
 do $$
 declare
   t text;
@@ -227,7 +248,7 @@ begin
   foreach t in array tables loop
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists acct_read on public.%I', t);
-    execute format('create policy acct_read on public.%I for select to authenticated using (true)', t);
+    execute format('create policy acct_read on public.%I for select to authenticated using (public.acct_is_member())', t);
     execute format('revoke all on table public.%I from anon', t);
     execute format('revoke insert, update, delete on table public.%I from authenticated', t);
     execute format('grant select on table public.%I to authenticated', t);
@@ -255,16 +276,28 @@ begin
     raise exception 'Sign-up is limited to invited household members.';
   end if;
 
-  insert into public.acct_profiles (user_id, name, email, avatar_color, avatar_emoji, default_currency)
-  values (new.id, allowed.name, new.email, allowed.avatar_color, allowed.avatar_emoji, allowed.default_currency)
+  -- Someone already tracked here as a friend with this e-mail keeps that profile and its history.
+  update public.acct_profiles
+  set user_id = new.id, email = new.email
+  where id = (
+    select id from public.acct_profiles
+    where lower(email) = lower(new.email) and user_id is null and archived_at is null
+    order by created_at limit 1
+  )
   returning * into other;
+
+  if not found then
+    insert into public.acct_profiles (user_id, name, email, avatar_color, avatar_emoji, default_currency)
+    values (new.id, allowed.name, new.email, allowed.avatar_color, allowed.avatar_emoji, allowed.default_currency)
+    returning * into other;
+  end if;
 
   insert into public.acct_friendships (profile_id, friend_id)
   select p.id, other.id from public.acct_profiles p
-  where p.user_id is not null and p.id <> other.id
+  where p.user_id is not null and p.archived_at is null and p.id <> other.id
   union all
   select other.id, p.id from public.acct_profiles p
-  where p.user_id is not null and p.id <> other.id;
+  where p.user_id is not null and p.archived_at is null and p.id <> other.id;
 
   return new;
 end;
@@ -282,7 +315,9 @@ create trigger acct_on_auth_user_created
 --     profiles, groups, members, members_delete, friendships,
 --     expenses_insert, expenses_update [{id, ...fields}], shares_delete [expense ids],
 --     shares_insert, activity, batches, statement_txns, rules, rules_delete [ids],
---     payment_methods, payment_methods_delete [ids], budgets, budgets_delete [categories]
+--     payment_methods, payment_methods_delete [ids], budgets, budgets_delete [categories],
+--     allowed_emails [invites], allowed_emails_delete [e-mails],
+--     people_remove [profile ids], people_restore [profile ids]
 --   Returns the number of rows written per key.
 -- ----------------------------------------------------------------------------
 create or replace function public.acct_bulk_write(p_payload jsonb)
@@ -300,9 +335,12 @@ begin
   if auth.uid() is null then
     raise exception 'You must be signed in to make changes.';
   end if;
-  select id into actor from public.acct_profiles where user_id = auth.uid();
+  if public.acct_is_member() is not true then
+    raise exception 'Only household members can make changes.';
+  end if;
+  select id into actor from public.acct_profiles where user_id = auth.uid() and archived_at is null;
 
-  -- Profiles (friends you add, profile edits, archiving)
+  -- Profiles (friends you add, profile edits, archiving). Nobody can archive their own profile.
   insert into public.acct_profiles as p (id, user_id, name, email, avatar_color, avatar_emoji, default_currency, created_by, archived_at, created_at)
   select r.id, null, r.name, r.email, r.avatar_color, r.avatar_emoji, r.default_currency, actor, r.archived_at, coalesce(r.created_at, now())
   from jsonb_to_recordset(payload->'profiles') as r (
@@ -313,7 +351,8 @@ begin
     set name = excluded.name, email = excluded.email, avatar_color = excluded.avatar_color,
         avatar_emoji = excluded.avatar_emoji, default_currency = excluded.default_currency,
         archived_at = excluded.archived_at
-    where p.user_id is null or p.user_id = auth.uid();
+    where (p.user_id is null or p.user_id = auth.uid())
+      and (excluded.archived_at is null or p.user_id is distinct from auth.uid());
   get diagnostics n = row_count;
   result := result || jsonb_build_object('profiles', n);
 
@@ -481,6 +520,62 @@ begin
   get diagnostics n = row_count;
   result := result || jsonb_build_object('budgets_delete', n);
 
+  -- The sign-up list: inviting someone, or changing an invite that hasn't been used yet.
+  insert into public.acct_allowed_emails as a (email, name, avatar_color, avatar_emoji, default_currency)
+  select lower(btrim(r.email)), btrim(r.name), r.avatar_color, r.avatar_emoji, coalesce(r.default_currency, 'CAD')
+  from jsonb_to_recordset(payload->'allowed_emails') as r (
+    email text, name text, avatar_color text, avatar_emoji text, default_currency text
+  )
+  where r.email like '%@%' and btrim(coalesce(r.name, '')) <> ''
+  on conflict (email) do update
+    set name = excluded.name, avatar_color = excluded.avatar_color,
+        avatar_emoji = excluded.avatar_emoji, default_currency = excluded.default_currency;
+  get diagnostics n = row_count;
+  result := result || jsonb_build_object('allowed_emails', n);
+
+  delete from public.acct_allowed_emails a
+  where lower(a.email) in (
+    select lower(x.email) from jsonb_array_elements_text(coalesce(payload->'allowed_emails_delete', '[]'::jsonb)) as x (email)
+  );
+  get diagnostics n = row_count;
+  result := result || jsonb_build_object('allowed_emails_delete', n);
+
+  -- Removing a person. They leave the sign-up list and every group, and their profile is
+  -- archived, so they can neither sign in again nor read the household's data. Their expenses
+  -- and what they owe or are owed are kept. Nobody can remove themselves: every step here
+  -- skips the person making the change.
+  delete from public.acct_group_members m
+  where m.profile_id in (select x.id::uuid from jsonb_array_elements_text(coalesce(payload->'people_remove', '[]'::jsonb)) as x (id))
+    and m.profile_id <> actor;
+
+  delete from public.acct_allowed_emails a
+  where lower(a.email) in (
+    select lower(p.email) from public.acct_profiles p
+    where p.email is not null
+      and p.id <> actor
+      and p.id in (select x.id::uuid from jsonb_array_elements_text(coalesce(payload->'people_remove', '[]'::jsonb)) as x (id))
+  );
+
+  update public.acct_profiles p
+  set archived_at = now()
+  where p.archived_at is null
+    and p.id in (select x.id::uuid from jsonb_array_elements_text(coalesce(payload->'people_remove', '[]'::jsonb)) as x (id))
+    and p.id <> actor;
+  get diagnostics n = row_count;
+  result := result || jsonb_build_object('people_remove', n);
+
+  -- Adding a removed person back. Someone with a login may only come back while their
+  -- e-mail is on the sign-up list again; friends simply reappear.
+  update public.acct_profiles p
+  set archived_at = null
+  where p.archived_at is not null
+    and p.id in (select x.id::uuid from jsonb_array_elements_text(coalesce(payload->'people_restore', '[]'::jsonb)) as x (id))
+    and (p.user_id is null or exists (
+      select 1 from public.acct_allowed_emails a where lower(a.email) = lower(p.email)
+    ));
+  get diagnostics n = row_count;
+  result := result || jsonb_build_object('people_restore', n);
+
   return result;
 end;
 $$;
@@ -491,7 +586,8 @@ grant execute on function public.acct_bulk_write(jsonb) to authenticated;
 
 -- ----------------------------------------------------------------------------
 -- 6. Safety net: create your own profile if the trigger missed you
---    (for an account that existed before this script was run).
+--    (for an account that existed before this script was run). The e-mail
+--    still has to be on the sign-up list, and a removed account stays removed.
 -- ----------------------------------------------------------------------------
 create or replace function public.acct_claim_profile(p_name text, p_avatar_color text, p_avatar_emoji text)
 returns uuid
@@ -507,15 +603,24 @@ begin
   end if;
   select * into me from public.acct_profiles where user_id = auth.uid();
   if found then
+    if me.archived_at is not null then
+      raise exception 'This account was removed from the household.';
+    end if;
     return me.id;
+  end if;
+  if not exists (
+    select 1 from public.acct_allowed_emails a
+    where lower(a.email) = lower((select email from auth.users where id = auth.uid()))
+  ) then
+    raise exception 'This e-mail is not on the household sign-up list.';
   end if;
   insert into public.acct_profiles (user_id, name, email, avatar_color, avatar_emoji)
   values (auth.uid(), p_name, (select email from auth.users where id = auth.uid()), p_avatar_color, p_avatar_emoji)
   returning * into me;
   insert into public.acct_friendships (profile_id, friend_id)
-  select me.id, p.id from public.acct_profiles p where p.user_id is not null and p.id <> me.id
+  select me.id, p.id from public.acct_profiles p where p.user_id is not null and p.archived_at is null and p.id <> me.id
   union all
-  select p.id, me.id from public.acct_profiles p where p.user_id is not null and p.id <> me.id;
+  select p.id, me.id from public.acct_profiles p where p.user_id is not null and p.archived_at is null and p.id <> me.id;
   return me.id;
 end;
 $$;
@@ -525,7 +630,43 @@ grant execute on function public.acct_claim_profile(text, text, text) to authent
 
 
 -- ----------------------------------------------------------------------------
--- 7. Live updates (optional): when one of you adds an expense the other's
+-- 7. acct_access_status — why a signed-in account has no active profile, as one
+--    word: 'member', 'invited' (on the sign-up list, so show the profile form),
+--    'removed', or 'none' (never invited). It reports on the caller and nobody
+--    else, so anyone signed in may call it.
+-- ----------------------------------------------------------------------------
+create or replace function public.acct_access_status()
+returns text
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  me     public.acct_profiles;
+  caller text;
+begin
+  if auth.uid() is null then
+    return 'none';
+  end if;
+  select * into me from public.acct_profiles where user_id = auth.uid();
+  if found then
+    return case when me.archived_at is null then 'member' else 'removed' end;
+  end if;
+  select email into caller from auth.users where id = auth.uid();
+  if exists (select 1 from public.acct_allowed_emails where lower(email) = lower(caller)) then
+    return 'invited';
+  end if;
+  return 'none';
+end;
+$$;
+
+revoke all on function public.acct_access_status() from anon, public;
+grant execute on function public.acct_access_status() to authenticated;
+
+
+-- ----------------------------------------------------------------------------
+-- 8. Live updates (optional): when one of you adds an expense the other's
 --    screen refreshes. Ignored silently if realtime is not available.
 -- ----------------------------------------------------------------------------
 do $$
@@ -535,7 +676,7 @@ begin
   if not exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
     return;
   end if;
-  foreach t in array array['acct_expenses', 'acct_expense_shares', 'acct_activity', 'acct_profiles', 'acct_groups', 'acct_group_members', 'acct_merchant_rules', 'acct_payment_methods', 'acct_budgets']
+  foreach t in array array['acct_expenses', 'acct_expense_shares', 'acct_activity', 'acct_profiles', 'acct_groups', 'acct_group_members', 'acct_merchant_rules', 'acct_payment_methods', 'acct_budgets', 'acct_allowed_emails']
   loop
     if not exists (
       select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = t
@@ -547,9 +688,10 @@ end $$;
 
 
 -- ----------------------------------------------------------------------------
--- 8. Receipt photos (optional): a private bucket in Supabase Storage.
---    Only signed-in household members can see or upload receipts, and the app
---    hands out short-lived links to view one. Skipped where Storage is absent.
+-- 9. Receipt photos (optional): a private bucket in Supabase Storage.
+--    Only household members can see or upload receipts (a removed person can't),
+--    and the app hands out short-lived links to view one. Skipped where Storage
+--    is absent.
 -- ----------------------------------------------------------------------------
 do $$
 begin
@@ -564,9 +706,9 @@ begin
     set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
 
   drop policy if exists acct_receipts_read on storage.objects;
-  create policy acct_receipts_read on storage.objects for select to authenticated using (bucket_id = 'acct_receipts');
+  create policy acct_receipts_read on storage.objects for select to authenticated using (bucket_id = 'acct_receipts' and public.acct_is_member());
   drop policy if exists acct_receipts_add on storage.objects;
-  create policy acct_receipts_add on storage.objects for insert to authenticated with check (bucket_id = 'acct_receipts');
+  create policy acct_receipts_add on storage.objects for insert to authenticated with check (bucket_id = 'acct_receipts' and public.acct_is_member());
   drop policy if exists acct_receipts_remove on storage.objects;
-  create policy acct_receipts_remove on storage.objects for delete to authenticated using (bucket_id = 'acct_receipts');
+  create policy acct_receipts_remove on storage.objects for delete to authenticated using (bucket_id = 'acct_receipts' and public.acct_is_member());
 end $$;

@@ -38,7 +38,7 @@ export default function LoginPage() {
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-paper px-4 py-10">
-      <div className="w-full max-w-sm animate-pop rounded-3xl bg-white p-8 shadow-[0_10px_40px_rgba(16,24,40,0.10)]">
+      <div className="w-full max-w-sm animate-pop rounded-3xl bg-surface p-8 shadow-[0_10px_40px_rgba(16,24,40,0.10)]">
         <div className="mb-6 flex flex-col items-center text-center">
           <span className="mb-3 flex h-14 w-14 items-center justify-center rounded-3xl bg-brand text-white shadow-lg">
             <ReceiptText size={26} />
@@ -57,7 +57,7 @@ export default function LoginPage() {
                 setError(null)
                 setNotice(null)
               }}
-              className={cn('cursor-pointer rounded-lg py-2 text-sm font-semibold transition-colors', mode === m ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500')}
+              className={cn('cursor-pointer rounded-lg py-2 text-sm font-semibold transition-colors', mode === m ? 'bg-raised text-gray-900 shadow-sm' : 'text-gray-500')}
             >
               {m === 'signin' ? 'Sign in' : 'Create account'}
             </button>

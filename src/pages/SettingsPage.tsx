@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Archive, ArchiveRestore, ChevronRight, Database, Download, LogOut, Pencil, PiggyBank, Plus, RotateCcw, Search, Tag, Trash2, Upload, Wallet, X } from 'lucide-react'
+import { Archive, ArchiveRestore, ChevronRight, Database, Download, LogOut, Pencil, PiggyBank, Plus, RotateCcw, Search, Tag, Trash2, Upload, Users, Wallet, X } from 'lucide-react'
 import { useApp } from '../lib/store/AppStore'
 import type { PaymentKind } from '../lib/types'
 import { PICKABLE_CATEGORIES, categoryDef } from '../lib/categories'
@@ -12,6 +12,7 @@ import { monthKey, todayISO } from '../lib/dates'
 import { AVATAR_PALETTE, EMOJI_CHOICES, Avatar, initials } from '../components/Avatar'
 import { CategoryIcon } from '../components/CategoryIcon'
 import { MethodDot } from '../components/PaymentBadge'
+import { AppearanceSwitch } from '../components/Appearance'
 import { Button, Card, Field, PageHeader, Segmented, Select, Sheet, inputClass } from '../components/ui'
 import { cn } from '../lib/cn'
 
@@ -64,7 +65,14 @@ export default function SettingsPage() {
         </Button>
       </Card>
 
-      <div className="mt-4 overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
+      <section className="mt-4 rounded-2xl bg-surface p-5 shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
+        <h2 className="text-base font-semibold">Appearance</h2>
+        <AppearanceSwitch className="mt-3" />
+        <p className="mt-2 text-xs text-ink-soft">Your choice is remembered on this device. System follows its dark mode setting.</p>
+      </section>
+
+      <div className="mt-4 overflow-hidden rounded-2xl bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
+        <Row to="/people" icon={<Users size={20} />} title="People and sign-in" text="Invite someone to sign in, or remove them from the household" badge={data.profiles.filter((p) => !p.archived_at).length || undefined} />
         <Row icon={<Wallet size={20} />} title="Ways of paying" text="Cash, Scotiabank, PC and the rest — rename, hide or add one" onClick={() => setPaymentsOpen(true)} />
         <Row icon={<PiggyBank size={20} />} title="Budgets" text={data.budgets.length ? `${data.budgets.length} monthly budget${data.budgets.length === 1 ? '' : 's'}` : 'Set a monthly limit per category'} onClick={() => setBudgetsOpen(true)} />
         <Row to="/import" icon={<Upload size={20} />} title="Import" text="A CSV export of expenses, or a bank statement" />
@@ -106,7 +114,7 @@ export default function SettingsPage() {
 function Row({ to, icon, title, text, badge, onClick, disabled, children }: { to?: string; icon: ReactNode; title: string; text: string; badge?: number; onClick?: () => void; disabled?: boolean; children?: ReactNode }) {
   const body = (
     <>
-      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand/10 text-brand">{icon}</span>
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand/10 text-brand-ink">{icon}</span>
       <span className="min-w-0 flex-1">
         <span className="block font-semibold">{title}</span>
         <span className="block truncate text-xs text-ink-soft">{text}</span>
@@ -255,7 +263,7 @@ function PaymentMethodsSheet({ open, onClose }: { open: boolean; onClose: () => 
                   <li key={m.id} className="flex items-center gap-3 px-3 py-2.5">
                     <MethodDot id={m.id} className="h-3 w-3" />
                     <span className="min-w-0 flex-1 truncate text-gray-500">{m.label}</span>
-                    <button type="button" onClick={() => void run(() => restorePaymentMethod(m.id), `“${m.label}” shown again`)} className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-medium text-brand hover:bg-brand/5">
+                    <button type="button" onClick={() => void run(() => restorePaymentMethod(m.id), `“${m.label}” shown again`)} className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-medium text-brand-ink hover:bg-brand/5">
                       <ArchiveRestore size={15} /> Show again
                     </button>
                   </li>

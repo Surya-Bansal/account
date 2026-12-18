@@ -29,6 +29,16 @@ export interface Budget {
   updated_at: string
 }
 
+/** Someone who has been invited to sign in. Until they do, there is no profile for them. */
+export interface AllowedEmail {
+  /** Stored in lower case. */
+  email: string
+  name: string
+  avatar_color: string
+  avatar_emoji: string | null
+  default_currency: string
+}
+
 export type ActivityKind =
   | 'expense_added'
   | 'expense_edited'
@@ -43,6 +53,10 @@ export type ActivityKind =
   | 'friend_added'
   | 'profile_updated'
   | 'import_completed'
+  | 'person_invited'
+  | 'person_uninvited'
+  | 'person_removed'
+  | 'person_restored'
 
 export interface Profile {
   id: string

@@ -397,7 +397,7 @@ export default function CsvImportPage() {
             )
           })()}
 
-          <div className="sticky bottom-20 z-10 rounded-2xl bg-white p-3 shadow-lg ring-1 ring-line">
+          <div className="sticky bottom-20 z-10 rounded-2xl bg-surface p-3 shadow-lg ring-1 ring-line">
             <Button full size="lg" disabled={busy || projection.expenses + projection.payments === 0} onClick={() => void runImport()}>
               {busy ? 'Importing…' : `Import ${projection.expenses + projection.payments} expense${projection.expenses + projection.payments === 1 ? '' : 's'}`}
             </Button>
@@ -424,7 +424,7 @@ export default function CsvImportPage() {
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-2xl bg-white p-3.5 text-center shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
+    <div className="rounded-2xl bg-surface p-3.5 text-center shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
       <div className="text-xl font-bold tabular-nums">{value}</div>
       <div className="text-xs text-ink-soft">{label}</div>
     </div>

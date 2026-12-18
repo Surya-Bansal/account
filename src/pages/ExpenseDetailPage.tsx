@@ -46,7 +46,7 @@ export default function ExpenseDetailPage() {
   return (
     <>
       <PageHeader title={expense.is_payment ? 'Payment' : 'Expense'} onBack={() => navigate(-1)} actions={
-        <Link to={`/add?edit=${expense.id}`} className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-white px-3 text-sm font-semibold text-brand ring-1 ring-brand/40 hover:bg-brand/5">
+        <Link to={`/add?edit=${expense.id}`} className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-surface px-3 text-sm font-semibold text-brand-ink ring-1 ring-brand/40 hover:bg-brand/5">
           <Pencil size={16} /> Edit
         </Link>
       } />
@@ -172,7 +172,7 @@ export default function ExpenseDetailPage() {
       </Sheet>
 
       {receiptZoom && expense.receipt_path && (
-        <button type="button" onClick={() => setReceiptZoom(false)} aria-label="Close the receipt" className="fixed inset-0 z-[60] flex cursor-zoom-out items-center justify-center bg-ink/90 p-4">
+        <button type="button" onClick={() => setReceiptZoom(false)} aria-label="Close the receipt" className="fixed inset-0 z-[60] flex cursor-zoom-out items-center justify-center bg-black/85 p-4">
           <ReceiptImage path={expense.receipt_path} className="max-h-full max-w-full rounded-lg object-contain" />
         </button>
       )}

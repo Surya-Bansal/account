@@ -43,11 +43,11 @@ export function AvatarStack({ profiles, size = 'sm', max = 4 }: { profiles: Pick
     <span className="flex items-center">
       {shown.map((p, i) => (
         <span key={p.name + i} className={i === 0 ? '' : '-ml-2'} style={{ zIndex: shown.length - i }}>
-          <Avatar profile={p} size={size} className="ring-2 ring-white" />
+          <Avatar profile={p} size={size} className="ring-2 ring-surface" />
         </span>
       ))}
       {profiles.length > max && (
-        <span className="-ml-2 inline-flex h-8 w-8 items-center justify-center rounded-full bg-gray-200 text-xs font-semibold text-gray-600 ring-2 ring-white">
+        <span className="-ml-2 inline-flex h-8 w-8 items-center justify-center rounded-full bg-gray-200 text-xs font-semibold text-gray-600 ring-2 ring-surface">
           +{profiles.length - max}
         </span>
       )}

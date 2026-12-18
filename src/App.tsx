@@ -6,8 +6,10 @@ import { AppShell } from './components/AppShell'
 import { Button } from './components/ui'
 import LoginPage from './pages/LoginPage'
 import SetupProfilePage from './pages/SetupProfilePage'
+import NoAccessPage from './pages/NoAccessPage'
 import OverviewPage from './pages/OverviewPage'
 import AccountsPage from './pages/AccountsPage'
+import PeoplePage from './pages/PeoplePage'
 import GroupDetailPage from './pages/GroupDetailPage'
 import FriendDetailPage from './pages/FriendDetailPage'
 import AddExpensePage from './pages/AddExpensePage'
@@ -35,15 +37,15 @@ function Splash() {
   )
 }
 
-/** Decides what to show: sign-in, first-time profile setup, an error, or the app itself. */
+/** Decides what to show: sign-in, first-time profile setup, no access, an error, or the app itself. */
 function Gate() {
-  const { status, user, needsProfile, mode, error, data, refresh } = useApp()
+  const { status, user, access, me, mode, error, data, refresh } = useApp()
   if (status === 'loading' && data.profiles.length === 0) return <Splash />
   if (mode === 'supabase' && !user) return <LoginPage />
   if (status === 'error' && data.profiles.length === 0) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-paper px-6">
-        <div className="max-w-md rounded-3xl bg-white p-8 text-center shadow-md">
+        <div className="max-w-md rounded-3xl bg-surface p-8 text-center shadow-md">
           <TriangleAlert size={36} className="mx-auto mb-3 text-amber-500" />
           <h1 className="text-lg font-bold">Couldn’t load your data</h1>
           <p className="mt-2 text-sm text-ink-soft">{error}</p>
@@ -54,7 +56,12 @@ function Gate() {
       </div>
     )
   }
-  if (needsProfile) return <SetupProfilePage />
+  if (mode === 'supabase' && user && !me) {
+    if (access === 'removed' || access === 'none') return <NoAccessPage status={access} />
+    // Invited (or an older database script that can't say): the profile form, which sorts out the rest.
+    if (access !== null) return <SetupProfilePage />
+    return <Splash />
+  }
   return <AppShell />
 }
 
@@ -72,6 +79,7 @@ export default function App() {
             <Route path="account" element={<Navigate to="/settings" replace />} />
             <Route path="groups/:id" element={<GroupDetailPage />} />
             <Route path="friends/:id" element={<FriendDetailPage />} />
+            <Route path="people" element={<PeoplePage />} />
             <Route path="add" element={<AddExpensePage />} />
             <Route path="expenses/:id" element={<ExpenseDetailPage />} />
             <Route path="activity" element={<ActivityPage />} />

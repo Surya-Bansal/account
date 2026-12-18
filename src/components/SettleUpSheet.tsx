@@ -114,7 +114,7 @@ export function SettleUpSheet({ open, onClose, scope }: { open: boolean; onClose
                         type="button"
                         disabled={busy}
                         onClick={() => void record(t.from, t.to, t.amount)}
-                        className="cursor-pointer text-sm font-semibold text-brand hover:underline disabled:opacity-50"
+                        className="cursor-pointer text-sm font-semibold text-brand-ink hover:underline disabled:opacity-50"
                       >
                         Record payment
                       </button>

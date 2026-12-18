@@ -1,16 +1,24 @@
 @import "tailwindcss";
 
+/* Dark mode is switched by a `dark` class on <html> (set before first paint by index.html). */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
 
-  --color-paper: #f4f5f7;
-  --color-ink: #1f2430;
-  --color-ink-soft: #5b6472;
-  --color-positive: #0f9d7a;
-  --color-negative: #e5484d;
-  --color-brand: #4f46e5;
-  --color-brand-dark: #4338ca;
-  --color-line: #e6e8ec;
+  /* Light-mode values. Anything that changes in dark mode is set again under .dark below. */
+  --color-paper: #f4f5f7;       /* the page behind everything */
+  --color-surface: #ffffff;     /* cards, sheets, the sidebar, the tab bar */
+  --color-raised: #ffffff;      /* the one selected segment on a grey track */
+  --color-ink: #1f2430;         /* main text */
+  --color-ink-soft: #5b6472;    /* secondary text */
+  --color-positive: #0f9d7a;    /* amounts in your favour */
+  --color-negative: #e5484d;    /* amounts you owe, destructive actions */
+  --color-brand: #4f46e5;       /* brand fills: buttons, the add button */
+  --color-brand-dark: #4338ca;  /* hover for brand fills */
+  --color-brand-ink: #4f46e5;   /* brand-coloured text and icons on a surface */
+  --color-line: #e6e8ec;        /* borders and input outlines */
+  --color-hero: #1f2430;        /* the dark summary card on the Overview — dark in both modes */
 
   --animate-sheet-up: sheet-up 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
   --animate-fade-in: fade-in 0.18s ease-out both;
@@ -44,6 +52,63 @@
   }
 }
 
+/*
+ * Dark mode. The default grey scale keeps its meaning — 50 is the faintest step and 900 the
+ * strongest — only the lightness is turned around, so every grey class in the app restyles
+ * itself. "Strongest" is therefore a pale colour here: text on bg-gray-900 must use text-surface,
+ * not text-white. Pale tints (the 50/100 backgrounds and their 700+ text) are remapped to dark
+ * tinted backgrounds with light text. Saturated colours (bg-brand, bg-emerald-600, category and
+ * avatar colours) stay as they are, and so does true white on top of them.
+ */
+.dark {
+  color-scheme: dark;
+
+  --color-paper: #10131a;
+  --color-surface: #181c25;
+  --color-raised: #323947;
+  --color-ink: #f1f4f8;
+  --color-ink-soft: #9aa5b4;
+  --color-positive: #3ecf9a;
+  --color-negative: #ff7b80;
+  --color-brand: #5b52f0;
+  --color-brand-dark: #6f67ff;
+  --color-brand-ink: #a6a1ff;
+  --color-line: #2c3340;
+  --color-hero: #232a3a;
+
+  --color-gray-50: #1f242e;
+  --color-gray-100: #272d38;
+  --color-gray-200: #323947;
+  --color-gray-300: #424b5a;
+  --color-gray-400: #6c7889;
+  --color-gray-500: #8a95a6;
+  --color-gray-600: #a5afbe;
+  --color-gray-700: #c3cbd6;
+  --color-gray-800: #dce1e8;
+  --color-gray-900: #f1f4f8;
+
+  --color-amber-50: #33270f;
+  --color-amber-100: #44351a;
+  --color-amber-700: #fbbf24;
+  --color-amber-800: #fcd34d;
+  --color-amber-900: #fde68a;
+  --color-emerald-50: #10302a;
+  --color-emerald-100: #164036;
+  --color-emerald-700: #6ee7b7;
+  --color-emerald-800: #a7f3d0;
+  --color-rose-50: #3a1b22;
+  --color-rose-100: #48222c;
+  --color-rose-700: #fda4a4;
+  --color-sky-50: #122a3d;
+  --color-sky-600: #7dd3fc;
+  --color-sky-700: #a5e0ff;
+  --color-violet-50: #221b3f;
+  --color-violet-700: #c4b5fd;
+
+  /* The gap between a selected colour swatch and its ring matches the page, not white. */
+  --tw-ring-offset-color: var(--color-paper);
+}
+
 html {
   -webkit-text-size-adjust: 100%;
   scroll-behavior: smooth;
@@ -72,8 +137,10 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   cursor: pointer;
 }
 
+/* Room below whatever sits at the bottom of the screen: the home indicator on iPhones, and a
+   small margin everywhere else. */
 .safe-bottom {
-  padding-bottom: env(safe-area-inset-bottom);
+  padding-bottom: max(env(safe-area-inset-bottom), 12px);
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -87,4 +154,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .scroll-thin {
   scrollbar-width: thin;
   scrollbar-color: #d4d7dd transparent;
+}
+.dark .scroll-thin {
+  scrollbar-color: #3a4150 transparent;
 }

@@ -67,7 +67,7 @@ function RuleList({
   return (
     <section className="mb-5">
       <h2 className="mb-2 px-1 text-sm font-semibold text-ink-soft">{title}</h2>
-      <ul className="divide-y divide-line/70 overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
+      <ul className="divide-y divide-line/70 overflow-hidden rounded-2xl bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
         {rules.map((r) => {
           const group = groups.find((g) => g.id === r.group_id)
           return (

@@ -12,6 +12,18 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Accounts" />
     <title>Accounts</title>
+    <script>
+      // Applies the saved appearance before anything is painted, so dark mode never flashes light first.
+      // Mirrors src/lib/theme.ts; the key and the three values must match it.
+      ;(function () {
+        try {
+          var saved = localStorage.getItem('accounts.theme')
+          var dark = saved === 'dark' || ((saved === null || saved === 'system') && window.matchMedia('(prefers-color-scheme: dark)').matches)
+          document.documentElement.classList.toggle('dark', dark)
+          if (dark) document.querySelector('meta[name="theme-color"]').setAttribute('content', '#10131a')
+        } catch (e) {}
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

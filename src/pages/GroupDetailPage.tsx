@@ -75,7 +75,7 @@ export default function GroupDetailPage() {
         }
       />
 
-      <section className="rounded-3xl bg-white p-5 shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
+      <section className="rounded-3xl bg-surface p-5 shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
         <MemberBalances net={balance.net} currency={currency} />
         {transferRows.length > 0 && (
           <ul className="mt-3 space-y-1.5 border-t border-line pt-3 text-sm text-gray-700">
@@ -93,10 +93,10 @@ export default function GroupDetailPage() {
             <Link to={`/add?group=${group.id}`} className="flex h-11 items-center justify-center gap-1.5 rounded-xl bg-brand text-sm font-semibold text-white shadow-sm hover:bg-brand-dark">
               <Plus size={18} /> Add
             </Link>
-            <button type="button" onClick={() => setSettleOpen(true)} className="flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-white text-sm font-semibold text-gray-800 ring-1 ring-line hover:bg-gray-50">
+            <button type="button" onClick={() => setSettleOpen(true)} className="flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-surface text-sm font-semibold text-gray-800 ring-1 ring-line hover:bg-gray-50">
               <HandCoins size={17} /> Settle
             </button>
-            <Link to={`/import/statement?group=${group.id}`} className="flex h-11 items-center justify-center gap-1.5 rounded-xl bg-white text-sm font-semibold text-gray-800 ring-1 ring-line hover:bg-gray-50">
+            <Link to={`/import/statement?group=${group.id}`} className="flex h-11 items-center justify-center gap-1.5 rounded-xl bg-surface text-sm font-semibold text-gray-800 ring-1 ring-line hover:bg-gray-50">
               <Upload size={17} /> Import
             </Link>
           </div>
@@ -200,7 +200,7 @@ function ExpensesList({ expenses, groupId }: { expenses: ReturnType<typeof group
       {groupByMonth(expenses, (e) => e.expense_date).map((block) => (
         <section key={block.key}>
           <h3 className="mb-1.5 px-1 text-sm font-semibold text-ink-soft">{block.label}</h3>
-          <div className="divide-y divide-line/70 overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
+          <div className="divide-y divide-line/70 overflow-hidden rounded-2xl bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
             {block.items.map((e) => (
               <ExpenseRow key={e.id} expense={e} />
             ))}
@@ -244,7 +244,7 @@ function Stats({ expenses, currency }: { expenses: ReturnType<typeof groupExpens
         <Stat label="Average" value={formatMoneyCompact(Math.round(total / spend.length), currency)} />
       </div>
 
-      <section className="rounded-2xl bg-white p-5 shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
+      <section className="rounded-2xl bg-surface p-5 shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
         <h3 className="mb-4 font-semibold">Spending by month</h3>
         <div className="flex h-44 gap-2">
           {months.map((m) => {
@@ -264,7 +264,7 @@ function Stats({ expenses, currency }: { expenses: ReturnType<typeof groupExpens
         </div>
       </section>
 
-      <section className="rounded-2xl bg-white p-5 shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
+      <section className="rounded-2xl bg-surface p-5 shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
         <h3 className="mb-3 font-semibold">By category</h3>
         <ul className="space-y-3">
           {categories.map(([id, cents]) => {
@@ -292,7 +292,7 @@ function Stats({ expenses, currency }: { expenses: ReturnType<typeof groupExpens
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-2xl bg-white p-3.5 text-center shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
+    <div className="rounded-2xl bg-surface p-3.5 text-center shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
       <div className="text-xl font-bold tabular-nums">{value}</div>
       <div className="text-xs text-ink-soft">{label}</div>
     </div>
@@ -301,7 +301,7 @@ function Stat({ label, value }: { label: string; value: string }) {
 
 function MembersTab({ members, canEdit, onAdd, onRemove }: { members: Profile[]; canEdit: boolean; onAdd: () => void; onRemove: (id: string) => Promise<void> }) {
   return (
-    <div className="mt-3 rounded-2xl bg-white p-2 shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
+    <div className="mt-3 rounded-2xl bg-surface p-2 shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
       <ul className="divide-y divide-line/70">
         {members.map((m) => (
           <li key={m.id} className="flex items-center gap-3 px-3 py-3">

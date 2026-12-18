@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import type { Activity, Budget, Expense, ExpenseShare, Friendship, Group, GroupMember, ImportBatch, MerchantRule, PaymentMethod, Profile, StatementTxn } from '../types'
-import { type AuthResult, type AuthUser, type Snapshot, type Storage, type WriteBatch } from './types'
+import type { Activity, AllowedEmail, Budget, Expense, ExpenseShare, Friendship, Group, GroupMember, ImportBatch, MerchantRule, PaymentMethod, Profile, StatementTxn } from '../types'
+import { type AccessStatus, type AuthResult, type AuthUser, type Snapshot, type Storage, type WriteBatch } from './types'
 import { newId } from '../id'
 
 interface ExpenseRow extends Expense {
@@ -84,6 +84,7 @@ export class SupabaseStorage implements Storage {
       db.from('acct_statement_txns').select('*').limit(20000),
       db.from('acct_payment_methods').select('*').order('sort_order'),
       db.from('acct_budgets').select('*').order('category'),
+      db.from('acct_allowed_emails').select('*').order('email'),
     ])
     const failed = results.find((r) => r.error)
     if (failed?.error) {
@@ -94,12 +95,13 @@ export class SupabaseStorage implements Storage {
       if (code === 'PGRST301' || /JWT|token/i.test(message)) fail('Your session has expired. Please sign in again.')
       fail(`Could not load your data: ${message}`)
     }
-    const [profiles, friendships, groups, members, expenseRows, activity, rules, batches, txns, paymentMethods, budgets] = results.map((r) => (r.data ?? []) as unknown[])
+    const [profiles, friendships, groups, members, expenseRows, activity, rules, batches, txns, paymentMethods, budgets, allowedEmails] = results.map((r) => (r.data ?? []) as unknown[])
     const rows = expenseRows as ExpenseRow[]
     const expenses: Expense[] = rows.map(({ shares: _shares, ...e }) => ({ ...e, currency: e.currency.trim() }))
     const shares: ExpenseShare[] = rows.flatMap((e) => e.shares ?? [])
     return {
       profiles: profiles as Profile[],
+      allowedEmails: allowedEmails as AllowedEmail[],
       friendships: friendships as Friendship[],
       groups: groups as Group[],
       members: members as GroupMember[],
@@ -117,13 +119,25 @@ export class SupabaseStorage implements Storage {
   async write(batch: WriteBatch): Promise<Record<string, number>> {
     const { data, error } = await this.client.rpc('acct_bulk_write', { p_payload: batch })
     if (error) fail(friendlyWriteError(error.message))
-    return (data ?? {}) as Record<string, number>
+    const result = (data ?? {}) as Record<string, number>
+    // A database that still runs an earlier version of the script quietly ignores keys it doesn't know.
+    const peopleKeys: (keyof WriteBatch)[] = ['allowed_emails', 'allowed_emails_delete', 'people_remove', 'people_restore']
+    if (peopleKeys.some((k) => k in batch) && peopleKeys.every((k) => !(k in result))) {
+      fail('The database needs updating for this. Run supabase/schema.sql in the Supabase SQL editor, reload this page, then try again.')
+    }
+    return result
   }
 
   async claimProfile(name: string, avatarColor: string, avatarEmoji: string | null): Promise<string> {
     const { data, error } = await this.client.rpc('acct_claim_profile', { p_name: name, p_avatar_color: avatarColor, p_avatar_emoji: avatarEmoji })
     if (error) fail(friendlyWriteError(error.message))
     return String(data)
+  }
+
+  async accessStatus(): Promise<AccessStatus> {
+    const { data, error } = await this.client.rpc('acct_access_status')
+    if (error) return 'unknown'
+    return data === 'member' || data === 'invited' || data === 'removed' || data === 'none' ? data : 'unknown'
   }
 
   /** Uploads a (already shrunk) receipt photo to the private bucket and returns its path. */
@@ -162,7 +176,7 @@ export class SupabaseStorage implements Storage {
       if (timer) clearTimeout(timer)
       timer = setTimeout(() => onChange(), 600)
     }
-    const tables = ['acct_expenses', 'acct_expense_shares', 'acct_activity', 'acct_profiles', 'acct_groups', 'acct_group_members', 'acct_merchant_rules', 'acct_payment_methods', 'acct_budgets']
+    const tables = ['acct_expenses', 'acct_expense_shares', 'acct_activity', 'acct_profiles', 'acct_groups', 'acct_group_members', 'acct_merchant_rules', 'acct_payment_methods', 'acct_budgets', 'acct_allowed_emails']
     let channel = this.client.channel('acct-live')
     for (const table of tables) {
       channel = channel.on('postgres_changes', { event: '*', schema: 'public', table }, debounced)
@@ -188,13 +202,14 @@ function friendlyAuthError(message: string): string {
   if (/already registered|already been registered/i.test(message)) return 'That e-mail is already registered. Try signing in instead.'
   if (/rate limit|too many/i.test(message)) return 'Too many attempts — wait a minute and try again.'
   if (/Database error saving new user|invited household members/i.test(message)) {
-    return 'This e-mail is not on the sign-up list. Add it to acct_allowed_emails in supabase/schema.sql.'
+    return 'This e-mail hasn’t been invited. Ask someone in the household to invite it from the People page, then try again.'
   }
   return message
 }
 
 function friendlyWriteError(message: string): string {
   if (/JWT|token|sign(ed)? in/i.test(message)) return 'Your session has expired. Please sign in again.'
+  if (/household members/i.test(message)) return 'This account is not part of the household, so it can’t make changes.'
   return `Could not save: ${message}`
 }
 

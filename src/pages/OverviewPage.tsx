@@ -98,7 +98,7 @@ export default function OverviewPage() {
     <>
       <header className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
         <h1 className="text-2xl font-bold tracking-tight">Overview</h1>
-        <div className="ml-auto flex items-center rounded-xl bg-white p-1 ring-1 ring-line shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
+        <div className="ml-auto flex items-center rounded-xl bg-surface p-1 ring-1 ring-line shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
           <NavButton label="Previous month" onClick={() => setMonth(previousMonth)}>
             <ChevronLeft size={18} />
           </NavButton>
@@ -107,7 +107,7 @@ export default function OverviewPage() {
             <ChevronRight size={18} />
           </NavButton>
           {month !== thisMonth && (
-            <button type="button" onClick={() => setMonth(thisMonth)} className="ml-1 cursor-pointer rounded-lg px-2.5 py-1.5 text-xs font-semibold text-brand transition-colors hover:bg-brand/5">
+            <button type="button" onClick={() => setMonth(thisMonth)} className="ml-1 cursor-pointer rounded-lg px-2.5 py-1.5 text-xs font-semibold text-brand-ink transition-colors hover:bg-brand/5">
               This month
             </button>
           )}
@@ -129,7 +129,7 @@ export default function OverviewPage() {
         </ScopeChip>
       </div>
 
-      <section className="overflow-hidden rounded-3xl bg-ink p-5 text-white shadow-md sm:p-6">
+      <section className="overflow-hidden rounded-3xl bg-hero p-5 text-white shadow-md sm:p-6">
         <div className="text-sm font-medium text-white/70">
           Spent in {monthLabel(month)}
           {comparison.samePoint ? ' so far' : ''}
@@ -222,13 +222,13 @@ export default function OverviewPage() {
             </div>
             {average > 0 && (
               <div className="pointer-events-none absolute inset-x-0 border-t border-dashed border-gray-400" style={{ bottom: `${(average / maxMonth) * 100}%` }}>
-                <span className="absolute left-0 top-0.5 rounded bg-white/90 px-1 text-[10px] text-gray-500">average {formatMoneyCompact(Math.round(average), currency)}</span>
+                <span className="absolute left-0 top-0.5 rounded bg-surface/90 px-1 text-[10px] text-gray-500">average {formatMoneyCompact(Math.round(average), currency)}</span>
               </div>
             )}
           </div>
           <div className="mt-1.5 flex gap-1 sm:gap-2">
             {months.map((m) => (
-              <span key={m.key} className={cn('min-w-0 flex-1 text-center text-[10px]', m.key === month ? 'font-semibold text-brand' : 'text-gray-500')}>
+              <span key={m.key} className={cn('min-w-0 flex-1 text-center text-[10px]', m.key === month ? 'font-semibold text-brand-ink' : 'text-gray-500')}>
                 {m.label}
               </span>
             ))}
@@ -270,7 +270,7 @@ export default function OverviewPage() {
           {budgets.length === 0 ? (
             <Quiet>
               Set a monthly limit per category and track it here.{' '}
-              <Link to="/settings?section=budgets" className="font-semibold text-brand hover:underline">
+              <Link to="/settings?section=budgets" className="font-semibold text-brand-ink hover:underline">
                 Set budgets
               </Link>
             </Quiet>
@@ -421,7 +421,7 @@ function ScopeChip({ on, onClick, children }: { on: boolean; onClick: () => void
       aria-pressed={on}
       className={cn(
         'shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-sm font-medium ring-1 transition-colors',
-        on ? 'bg-gray-900 text-white ring-gray-900' : 'bg-white text-gray-700 ring-line hover:bg-gray-50',
+        on ? 'bg-gray-900 text-surface ring-gray-900' : 'bg-surface text-gray-700 ring-line hover:bg-gray-50',
       )}
     >
       {children}
@@ -451,7 +451,7 @@ function Comparison({ comparison, previousMonth, current }: { comparison: Return
 
 function Panel({ title, sub, action, className = '', children }: { title: string; sub?: ReactNode; action?: ReactNode; className?: string; children: ReactNode }) {
   return (
-    <section className={cn('rounded-2xl bg-white p-4 sm:p-5', SHADOW, className)}>
+    <section className={cn('rounded-2xl bg-surface p-4 sm:p-5', SHADOW, className)}>
       <div className="mb-3 flex items-center justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-[15px] font-bold">{title}</h2>
@@ -470,7 +470,7 @@ function Quiet({ children }: { children: ReactNode }) {
 
 function SmallLink({ to, children }: { to: string; children: ReactNode }) {
   return (
-    <Link to={to} className="shrink-0 text-xs font-semibold text-brand hover:underline">
+    <Link to={to} className="shrink-0 text-xs font-semibold text-brand-ink hover:underline">
       {children}
     </Link>
   )
@@ -517,7 +517,7 @@ function Donut({ slices, totalCents, label }: { slices: Slice[]; totalCents: num
   let offset = 0
   return (
     <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="shrink-0" role="img" aria-label="Spending by way of paying">
-      <circle cx={middle} cy={middle} r={radius} fill="none" stroke="#f1f2f4" strokeWidth={thickness} />
+      <circle cx={middle} cy={middle} r={radius} fill="none" stroke="var(--color-gray-100)" strokeWidth={thickness} />
       {slices
         .filter((s) => s.cents > 0)
         .map((s) => {

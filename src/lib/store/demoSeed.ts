@@ -1,4 +1,4 @@
-import type { Budget, Expense, ExpenseShare, Group, GroupMember, MerchantRule, PaymentMethod, Profile } from '../types'
+import type { AllowedEmail, Budget, Expense, ExpenseShare, Group, GroupMember, MerchantRule, PaymentMethod, Profile } from '../types'
 import { addDays, todayISO } from '../dates'
 import { fromCents, toCents } from '../money'
 import { newId } from '../id'
@@ -37,6 +37,14 @@ export function buildDemoProfiles(): Profile[] {
     { id: DEMO_SURYA, user_id: 'demo-user', name: 'Surya', email: 'surya@example.com', avatar_color: '#3b82f6', avatar_emoji: null, default_currency: 'CAD', created_by: null, archived_at: null, created_at: at(400) },
     { id: DEMO_SAHI, user_id: 'demo-user-2', name: 'Sahi', email: 'sahi@example.com', avatar_color: '#ec4899', avatar_emoji: null, default_currency: 'CAD', created_by: null, archived_at: null, created_at: at(400) },
     { id: DEMO_DEV, user_id: null, name: 'Dev', email: null, avatar_color: '#10b981', avatar_emoji: null, default_currency: 'CAD', created_by: DEMO_SURYA, archived_at: null, created_at: at(300) },
+  ]
+}
+
+/** The two sample accounts may sign in; Dev is only a friend. */
+export function buildDemoAllowedEmails(): AllowedEmail[] {
+  return [
+    { email: 'sahi@example.com', name: 'Sahi', avatar_color: '#ec4899', avatar_emoji: null, default_currency: 'CAD' },
+    { email: 'surya@example.com', name: 'Surya', avatar_color: '#3b82f6', avatar_emoji: null, default_currency: 'CAD' },
   ]
 }
 

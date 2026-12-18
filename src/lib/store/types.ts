@@ -1,5 +1,6 @@
 import type {
   Activity,
+  AllowedEmail,
   Budget,
   Expense,
   ExpenseShare,
@@ -18,6 +19,8 @@ import type {
 /** Everything the app needs to render, loaded in one go. */
 export interface Snapshot {
   profiles: Profile[]
+  /** Who may create a sign-in. Readable by household members only. */
+  allowedEmails: AllowedEmail[]
   friendships: Friendship[]
   groups: Group[]
   members: GroupMember[]
@@ -33,6 +36,7 @@ export interface Snapshot {
 
 export const EMPTY_SNAPSHOT: Snapshot = {
   profiles: [],
+  allowedEmails: [],
   friendships: [],
   groups: [],
   members: [],
@@ -72,7 +76,18 @@ export interface WriteBatch {
   /** Monthly limits per category, replaced by category. */
   budgets?: Budget[]
   budgets_delete?: string[]
+  /** Invitations to sign in, replaced by e-mail. */
+  allowed_emails?: AllowedEmail[]
+  /** E-mail addresses whose invitation is withdrawn. */
+  allowed_emails_delete?: string[]
+  /** Profiles to take out of the household: off the sign-up list, out of every group, archived. */
+  people_remove?: string[]
+  /** Archived profiles to bring back. */
+  people_restore?: string[]
 }
+
+/** What a signed-in account may do. 'unknown' when the answer could not be fetched. */
+export type AccessStatus = 'member' | 'invited' | 'removed' | 'none' | 'unknown'
 
 export interface AuthUser {
   id: string
@@ -95,6 +110,8 @@ export interface Storage {
   load(): Promise<Snapshot>
   write(batch: WriteBatch): Promise<Record<string, number>>
   claimProfile(name: string, avatarColor: string, avatarEmoji: string | null): Promise<string>
+  /** Whether the signed-in account belongs to the household. Only asked when no active profile loaded. */
+  accessStatus(): Promise<AccessStatus>
   /** Stores a receipt photo for an expense and returns the path to show it by later. */
   saveReceipt(expenseId: string, file: Blob): Promise<string>
   /** A URL the browser can display the receipt at. Short-lived for cloud storage. */

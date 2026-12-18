@@ -33,8 +33,8 @@ export function Sheet({
   if (!open) return null
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined}>
-      <button type="button" aria-label="Close" className="absolute inset-0 animate-fade-in cursor-default bg-ink/50" onClick={onClose} />
-      <div className="relative flex max-h-[92dvh] w-full max-w-lg animate-sheet-up flex-col rounded-t-3xl bg-white shadow-2xl sm:max-h-[86vh] sm:animate-pop sm:rounded-3xl">
+      <button type="button" aria-label="Close" className="absolute inset-0 animate-fade-in cursor-default bg-black/60" onClick={onClose} />
+      <div className="relative flex max-h-[92dvh] w-full max-w-lg animate-sheet-up flex-col rounded-t-3xl bg-surface shadow-2xl sm:max-h-[86vh] sm:animate-pop sm:rounded-3xl">
         <div className="mx-auto mt-2 h-1.5 w-10 rounded-full bg-gray-200 sm:hidden" />
         <div className="flex items-center justify-between gap-4 px-5 pb-2 pt-3">
           <h2 className="min-w-0 truncate text-lg font-semibold">{title}</h2>
@@ -48,13 +48,13 @@ export function Sheet({
           </button>
         </div>
         <div className="scroll-thin overflow-y-auto px-5 pb-6">{children}</div>
-        {footer && <div className="safe-bottom border-t border-line bg-white px-5 py-3">{footer}</div>}
+        {footer && <div className="safe-bottom border-t border-line bg-surface px-5 py-3">{footer}</div>}
       </div>
     </div>
   )
 }
 
-type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger'
+type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger' | 'danger-solid'
 
 export function Button({
   variant = 'primary',
@@ -66,10 +66,11 @@ export function Button({
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant; size?: 'sm' | 'md' | 'lg'; full?: boolean }) {
   const variants: Record<ButtonVariant, string> = {
     primary: 'bg-brand text-white hover:bg-brand-dark disabled:hover:bg-brand shadow-sm',
-    secondary: 'bg-white text-gray-800 ring-1 ring-line hover:bg-gray-50',
-    outline: 'bg-transparent text-brand ring-1 ring-brand/40 hover:bg-brand/5',
+    secondary: 'bg-surface text-gray-800 ring-1 ring-line hover:bg-gray-50',
+    outline: 'bg-transparent text-brand-ink ring-1 ring-brand/40 hover:bg-brand/5',
     ghost: 'bg-transparent text-gray-600 hover:bg-gray-100 hover:text-gray-900',
     danger: 'bg-rose-50 text-negative hover:bg-rose-100',
+    'danger-solid': 'bg-rose-600 text-white hover:bg-rose-700 shadow-sm',
   }
   const sizes = { sm: 'h-9 px-3 text-sm', md: 'h-11 px-4 text-[15px]', lg: 'h-12 px-6 text-base' } as const
   return (
@@ -89,7 +90,7 @@ export function Button({
 
 export function Card({ children, className = '', onClick }: { children: ReactNode; className?: string; onClick?: () => void }) {
   return (
-    <div onClick={onClick} className={cn('rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.06),0_1px_3px_rgba(16,24,40,0.08)]', onClick && 'cursor-pointer transition-shadow hover:shadow-md', className)}>
+    <div onClick={onClick} className={cn('rounded-2xl bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.06),0_1px_3px_rgba(16,24,40,0.08)]', onClick && 'cursor-pointer transition-shadow hover:shadow-md', className)}>
       {children}
     </div>
   )
@@ -103,7 +104,7 @@ export function Segmented<T extends string>({ options, value, onChange }: { opti
           key={o.value}
           type="button"
           onClick={() => onChange(o.value)}
-          className={cn('flex-1 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-semibold transition-colors', value === o.value ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-800')}
+          className={cn('flex-1 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-semibold transition-colors', value === o.value ? 'bg-raised text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-800')}
         >
           {o.label}
         </button>
@@ -123,7 +124,7 @@ export function Field({ label, hint, error, children }: { label: string; hint?: 
 }
 
 export const inputClass =
-  'h-11 w-full rounded-xl border-0 bg-white px-3.5 text-[15px] text-gray-900 ring-1 ring-line placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-brand/60'
+  'h-11 w-full rounded-xl border-0 bg-surface px-3.5 text-[15px] text-gray-900 ring-1 ring-line placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-brand/60'
 
 export function PageHeader({ title, subtitle, onBack, actions }: { title: ReactNode; subtitle?: ReactNode; onBack?: () => void; actions?: ReactNode }) {
   return (
@@ -146,8 +147,8 @@ export function PageHeader({ title, subtitle, onBack, actions }: { title: ReactN
 
 export function EmptyState({ icon, title, text, action }: { icon: ReactNode; title: string; text: string; action?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center rounded-2xl border border-dashed border-line bg-white/60 px-6 py-12 text-center">
-      <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-brand/10 text-brand">{icon}</div>
+    <div className="flex flex-col items-center rounded-2xl border border-dashed border-line bg-surface/60 px-6 py-12 text-center">
+      <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-brand/10 text-brand-ink">{icon}</div>
       <h3 className="text-base font-semibold">{title}</h3>
       <p className="mt-1 max-w-xs text-sm text-ink-soft">{text}</p>
       {action && <div className="mt-4">{action}</div>}
@@ -161,7 +162,7 @@ export function Select({ className, children, ...props }: SelectHTMLAttributes<H
     <span className={cn('relative block', className)}>
       <select
         {...props}
-        className="h-11 w-full cursor-pointer appearance-none truncate rounded-xl border-0 bg-white pl-3.5 pr-10 text-[15px] text-gray-900 ring-1 ring-line focus:outline-none focus:ring-2 focus:ring-brand/60"
+        className="h-11 w-full cursor-pointer appearance-none truncate rounded-xl border-0 bg-surface pl-3.5 pr-10 text-[15px] text-gray-900 ring-1 ring-line focus:outline-none focus:ring-2 focus:ring-brand/60"
       >
         {children}
       </select>

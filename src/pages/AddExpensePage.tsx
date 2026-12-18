@@ -332,7 +332,7 @@ export default function AddExpensePage() {
 
       <div className="space-y-3">
         {!editing && (
-          <section className="rounded-2xl bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
+          <section className="rounded-2xl bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
             <span className="mb-1.5 block text-sm font-medium text-gray-700">With you and</span>
             <Select aria-label="Share with" value={with_.kind === 'group' ? with_.id : 'friends'} onChange={(e) => chooseWith(e.target.value)}>
               {groups.map((g) => (
@@ -356,7 +356,7 @@ export default function AddExpensePage() {
                       onClick={() => toggleFriend(id)}
                       className={cn(
                         'flex cursor-pointer items-center gap-2 rounded-full py-1 pl-1 pr-3 text-sm font-medium ring-1 transition-colors',
-                        on ? 'bg-brand/10 text-brand ring-brand/40' : 'bg-white text-gray-600 ring-line hover:bg-gray-50',
+                        on ? 'bg-brand/10 text-brand-ink ring-brand/40' : 'bg-surface text-gray-600 ring-line hover:bg-gray-50',
                       )}
                     >
                       <Avatar profile={f} size="xs" />
@@ -370,7 +370,7 @@ export default function AddExpensePage() {
           </section>
         )}
 
-        <section className="rounded-2xl bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
+        <section className="rounded-2xl bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
           <div className="flex items-start gap-3">
             <button type="button" onClick={() => setCategoryOpen(true)} aria-label={`Category: ${def.label}. Change category`} className="cursor-pointer transition-transform active:scale-95">
               <CategoryIcon category={category} size="lg" />
@@ -389,7 +389,7 @@ export default function AddExpensePage() {
               />
               {showSuggestions && (
                 // Keeping the press from moving focus lets the input stay open while a suggestion is picked.
-                <ul onMouseDown={(e) => e.preventDefault()} className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-xl bg-white py-1 shadow-[0_8px_24px_rgba(16,24,40,0.16)] ring-1 ring-line" aria-label="Suggestions">
+                <ul onMouseDown={(e) => e.preventDefault()} className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-xl bg-surface py-1 shadow-[0_8px_24px_rgba(16,24,40,0.16)] ring-1 ring-line" aria-label="Suggestions">
                   {suggestions.map((s) => (
                     <li key={s.description}>
                       <button type="button" onClick={() => pickSuggestion(s)} className="flex w-full cursor-pointer items-center gap-3 px-3 py-2 text-left hover:bg-gray-50">
@@ -431,7 +431,7 @@ export default function AddExpensePage() {
         <button
           type="button"
           onClick={() => setSplitOpen(true)}
-          className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl bg-white p-4 text-left shadow-[0_1px_2px_rgba(16,24,40,0.06)] hover:bg-gray-50"
+          className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl bg-surface p-4 text-left shadow-[0_1px_2px_rgba(16,24,40,0.06)] hover:bg-gray-50"
         >
           <span className="text-[15px] text-gray-800">
             Paid by <span className="font-semibold">{payerName}</span> and split <span className="font-semibold">{SPLIT_METHOD_LABELS[method]}</span>
@@ -439,10 +439,10 @@ export default function AddExpensePage() {
           <ChevronDown size={18} className="shrink-0 text-gray-400" />
         </button>
 
-        <section className="rounded-2xl bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
+        <section className="rounded-2xl bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
           <div className="flex items-center justify-between gap-3">
             <span className="text-sm font-medium text-gray-700">Paid with</span>
-            <Link to="/settings?section=payments" className="text-xs font-semibold text-brand hover:underline">
+            <Link to="/settings?section=payments" className="text-xs font-semibold text-brand-ink hover:underline">
               Manage
             </Link>
           </div>
@@ -461,10 +461,10 @@ export default function AddExpensePage() {
                     title={on ? 'Tap again to leave it unset' : undefined}
                     className={cn(
                       'flex shrink-0 cursor-pointer items-center gap-2 rounded-full py-1.5 pl-3 pr-4 text-sm font-medium ring-1 transition-colors',
-                      on ? 'bg-gray-900 text-white ring-gray-900' : 'bg-white text-gray-700 ring-line hover:bg-gray-50',
+                      on ? 'bg-gray-900 text-surface ring-gray-900' : 'bg-surface text-gray-700 ring-line hover:bg-gray-50',
                     )}
                   >
-                    <span className="h-2.5 w-2.5 rounded-full ring-1 ring-white/40" style={{ backgroundColor: m.color }} aria-hidden="true" />
+                    <span className="h-2.5 w-2.5 rounded-full ring-1 ring-surface/40" style={{ backgroundColor: m.color }} aria-hidden="true" />
                     {m.label}
                   </button>
                 )
@@ -473,7 +473,7 @@ export default function AddExpensePage() {
           )}
         </section>
 
-        <section className="space-y-3 rounded-2xl bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
+        <section className="space-y-3 rounded-2xl bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
           <Field label="Date">
             <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputClass} />
           </Field>
@@ -483,7 +483,7 @@ export default function AddExpensePage() {
             </span>
             {receipt ? (
               <div className="flex items-center gap-3 rounded-xl bg-gray-50 p-2">
-                <img src={receipt.preview} alt="Receipt preview" className="h-16 w-16 shrink-0 rounded-lg bg-white object-cover" />
+                <img src={receipt.preview} alt="Receipt preview" className="h-16 w-16 shrink-0 rounded-lg bg-surface object-cover" />
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-medium">Ready to attach</div>
                   <div className="text-xs text-ink-soft">{receipt.label}</div>
@@ -511,7 +511,7 @@ export default function AddExpensePage() {
               </>
             ) : (
               <div className="flex items-center gap-3 rounded-xl bg-gray-50 p-2">
-                <ReceiptImage path={editing.receipt_path} className="h-16 w-16 shrink-0 rounded-lg bg-white object-cover" />
+                <ReceiptImage path={editing.receipt_path} className="h-16 w-16 shrink-0 rounded-lg bg-surface object-cover" />
                 <div className="min-w-0 flex-1 text-sm font-medium">Receipt attached</div>
                 <button
                   type="button"
@@ -699,7 +699,7 @@ function SplitSheet(p: SplitSheetProps) {
                   onClick={() => p.onToggleParticipant(id)}
                   aria-label={`${included ? 'Remove' : 'Include'} ${profile.name}`}
                   aria-pressed={included}
-                  className={cn('flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-md border-2 transition-colors', included ? 'border-brand bg-brand text-white' : 'border-gray-300 bg-white')}
+                  className={cn('flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-md border-2 transition-colors', included ? 'border-brand bg-brand text-white' : 'border-gray-300 bg-surface')}
                 >
                   {included && CHECK}
                 </button>

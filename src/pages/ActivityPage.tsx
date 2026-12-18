@@ -66,7 +66,7 @@ export default function ActivityPage() {
           {blocks.map((block) => (
             <section key={block.key}>
               <h3 className="mb-1.5 px-1 text-sm font-semibold text-ink-soft">{block.label}</h3>
-              <div className="divide-y divide-line/70 overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
+              <div className="divide-y divide-line/70 overflow-hidden rounded-2xl bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
                 {block.items.map((a) => (
                   <ActivityRow key={a.id} activity={a} />
                 ))}
@@ -86,7 +86,7 @@ function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; chi
       onClick={onClick}
       className={cn(
         'shrink-0 cursor-pointer whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-medium ring-1 transition-colors',
-        on ? 'bg-gray-900 text-white ring-gray-900' : 'bg-white text-gray-600 ring-line hover:bg-gray-50',
+        on ? 'bg-gray-900 text-surface ring-gray-900' : 'bg-surface text-gray-600 ring-line hover:bg-gray-50',
       )}
     >
       {children}
@@ -144,7 +144,7 @@ function ActivityRow({ activity: a }: { activity: Activity }) {
         <>
           {bold(actor?.name ?? 'Someone')} edited {bold(`“${str(d.description)}”`)}
           {changes.length > 0 && (
-            <button type="button" onClick={(e) => { e.preventDefault(); setOpen((o) => !o) }} className="ml-1 inline-flex cursor-pointer items-center gap-0.5 text-brand hover:underline">
+            <button type="button" onClick={(e) => { e.preventDefault(); setOpen((o) => !o) }} className="ml-1 inline-flex cursor-pointer items-center gap-0.5 text-brand-ink hover:underline">
               {changes.length} change{changes.length === 1 ? '' : 's'} <ChevronDown size={14} className={cn('transition-transform', open && 'rotate-180')} />
             </button>
           )}
@@ -197,6 +197,33 @@ function ActivityRow({ activity: a }: { activity: Activity }) {
         </>
       )
       break
+    case 'person_invited':
+    case 'person_uninvited':
+    case 'person_removed':
+    case 'person_restored': {
+      // The person's own profile is preferred, so a later rename reads right; the name as it was
+      // covers someone whose profile is gone.
+      const who = bold(profileById(a.target_profile_id)?.name ?? str(d.name) ?? 'someone')
+      text =
+        a.kind === 'person_invited' ? (
+          <>
+            {bold(actor?.name ?? 'Someone')} invited {who} to sign in
+          </>
+        ) : a.kind === 'person_uninvited' ? (
+          <>
+            {bold(actor?.name ?? 'Someone')} took back {who}’s invitation
+          </>
+        ) : a.kind === 'person_removed' ? (
+          <>
+            {bold(actor?.name ?? 'Someone')} removed {who} from the household
+          </>
+        ) : (
+          <>
+            {bold(actor?.name ?? 'Someone')} added {who} back
+          </>
+        )
+      break
+    }
     case 'import_completed':
       text = (
         <>

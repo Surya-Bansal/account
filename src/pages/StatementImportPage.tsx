@@ -384,7 +384,7 @@ export default function StatementImportPage() {
           {counts.all === 0 ? (
             <Card className="p-8 text-center text-sm text-ink-soft">No transactions were found. Check the file is an account statement rather than a summary page.</Card>
           ) : (
-            <ul className="divide-y divide-line/70 overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
+            <ul className="divide-y divide-line/70 overflow-hidden rounded-2xl bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
               {visible.items.map((row) => (
                 <ReviewListItem key={row.id} row={row} currency={currency} groups={groups.map((g) => ({ id: g.id, name: g.name }))} onPatch={patchRow} onInclude={() => include(row)} onExclude={() => exclude(row)} />
               ))}
@@ -398,7 +398,7 @@ export default function StatementImportPage() {
             </ul>
           )}
 
-          <div className="sticky bottom-20 z-10 rounded-2xl bg-white p-3 shadow-lg ring-1 ring-line">
+          <div className="sticky bottom-20 z-10 rounded-2xl bg-surface p-3 shadow-lg ring-1 ring-line">
             <Button full size="lg" disabled={busy || counts.selected === 0} onClick={() => void runImport()}>
               {busy ? 'Importing…' : `Add ${counts.selected} expense${counts.selected === 1 ? '' : 's'} · ${formatMoney(selectedTotal, currency)}`}
             </Button>
@@ -435,7 +435,7 @@ function Chip({ on, onClick, disabled, children }: { on: boolean; onClick: () =>
       disabled={disabled}
       className={cn(
         'shrink-0 cursor-pointer whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-medium ring-1 transition-colors disabled:cursor-not-allowed disabled:opacity-40',
-        on ? 'bg-gray-900 text-white ring-gray-900' : 'bg-white text-gray-600 ring-line hover:bg-gray-50',
+        on ? 'bg-gray-900 text-surface ring-gray-900' : 'bg-surface text-gray-600 ring-line hover:bg-gray-50',
       )}
     >
       {children}
@@ -476,7 +476,7 @@ function ReviewListItem({
           aria-checked={row.selected}
           aria-label={row.selected ? 'Leave this line out' : 'Add this line'}
           onClick={row.selected ? onExclude : onInclude}
-          className={cn('mt-0.5 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md border-2 transition-colors', row.selected ? 'border-brand bg-brand text-white' : 'border-gray-300 bg-white text-transparent')}
+          className={cn('mt-0.5 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md border-2 transition-colors', row.selected ? 'border-brand bg-brand text-white' : 'border-gray-300 bg-surface text-transparent')}
         >
           {CHECK}
         </button>
@@ -495,7 +495,7 @@ function ReviewListItem({
               </span>
             )}
             {row.duplicateOf && (
-              <Link to={`/expenses/${row.duplicateOf.id}`} className="font-medium text-brand hover:underline" onClick={(e) => e.stopPropagation()}>
+              <Link to={`/expenses/${row.duplicateOf.id}`} className="font-medium text-brand-ink hover:underline" onClick={(e) => e.stopPropagation()}>
                 {row.duplicateOf.description} · {formatDate(row.duplicateOf.date, 'short')}
               </Link>
             )}
@@ -507,7 +507,7 @@ function ReviewListItem({
                 onChange={(e) => onPatch(row.id, { description: e.target.value })}
                 placeholder="Description"
                 aria-label="Description"
-                className="col-span-2 h-9 w-full rounded-lg border-0 bg-gray-50 px-2.5 text-sm text-gray-900 ring-1 ring-line focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand/60 sm:col-span-1"
+                className="col-span-2 h-9 w-full rounded-lg border-0 bg-gray-50 px-2.5 text-sm text-gray-900 ring-1 ring-line focus:bg-surface focus:outline-none focus:ring-2 focus:ring-brand/60 sm:col-span-1"
               />
               <Select value={row.category} onChange={(e) => onPatch(row.id, { category: e.target.value })} aria-label="Category" className="h-9 [&>select]:h-9 [&>select]:text-sm">
                 <option value="">No category</option>

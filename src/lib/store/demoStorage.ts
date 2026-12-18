@@ -1,12 +1,12 @@
 import type { Activity, Friendship } from '../types'
-import { EMPTY_SNAPSHOT, type AuthResult, type AuthUser, type Snapshot, type Storage, type WriteBatch } from './types'
+import { EMPTY_SNAPSHOT, type AccessStatus, type AuthResult, type AuthUser, type Snapshot, type Storage, type WriteBatch } from './types'
 import { applyBatch } from './applyBatch'
-import { DEMO_SAHI, DEMO_SURYA, DEMO_DEV, buildDemoBudgets, buildDemoExpenses, buildDemoGroups, buildDemoMembers, buildDemoPaymentMethods, buildDemoProfiles, buildDemoRules } from './demoSeed'
+import { DEMO_SAHI, DEMO_SURYA, DEMO_DEV, buildDemoAllowedEmails, buildDemoBudgets, buildDemoExpenses, buildDemoGroups, buildDemoMembers, buildDemoPaymentMethods, buildDemoProfiles, buildDemoRules } from './demoSeed'
 import { newId } from '../id'
 import { clearReceipts, getReceipt, putReceipt, removeReceipt } from './idbReceipts'
 
 // Bumped whenever the saved shape changes, so an older browser's sample data is replaced instead of crashing.
-const STORAGE_KEY = 'accounts.demo.v2'
+const STORAGE_KEY = 'accounts.demo.v3'
 const RECEIPT_PREFIX = 'demo:'
 const DEMO_USER: AuthUser = { id: 'demo-user', email: 'surya@example.com' }
 
@@ -31,7 +31,7 @@ export class DemoStorage implements Storage {
       const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null
       if (raw) {
         const parsed = JSON.parse(raw) as Snapshot
-        if (Array.isArray(parsed.profiles) && Array.isArray(parsed.expenses) && Array.isArray(parsed.paymentMethods) && Array.isArray(parsed.budgets)) snapshot = parsed
+        if (Array.isArray(parsed.profiles) && Array.isArray(parsed.expenses) && Array.isArray(parsed.paymentMethods) && Array.isArray(parsed.budgets) && Array.isArray(parsed.allowedEmails)) snapshot = parsed
       }
     } catch {
       snapshot = null
@@ -65,10 +65,12 @@ export class DemoStorage implements Storage {
   }
 
   async write(batch: WriteBatch): Promise<Record<string, number>> {
-    // The demo runs as Surya; activity rows are attributed to the signed-in profile.
+    // The demo runs as Surya; activity rows are attributed to the signed-in profile, and, as in
+    // the database, nobody can remove themselves.
     const normalized: WriteBatch = {
       ...batch,
       activity: batch.activity?.map((a) => ({ ...a, actor_profile_id: a.actor_profile_id ?? DEMO_SURYA })),
+      people_remove: batch.people_remove?.filter((id) => id !== DEMO_SURYA),
     }
     const before = count(this.state)
     this.state = applyBatch(this.state, normalized)
@@ -81,6 +83,10 @@ export class DemoStorage implements Storage {
 
   async claimProfile(): Promise<string> {
     return DEMO_SURYA
+  }
+
+  async accessStatus(): Promise<AccessStatus> {
+    return 'member'
   }
 
   async saveReceipt(expenseId: string, file: Blob): Promise<string> {
@@ -131,6 +137,7 @@ export class DemoStorage implements Storage {
 function count(s: Snapshot): Record<string, number> {
   return {
     profiles: s.profiles.length,
+    allowedEmails: s.allowedEmails.length,
     friendships: s.friendships.length,
     groups: s.groups.length,
     members: s.members.length,
@@ -173,6 +180,7 @@ function demoSnapshot(): Snapshot {
   return {
     ...EMPTY_SNAPSHOT,
     profiles: buildDemoProfiles(),
+    allowedEmails: buildDemoAllowedEmails(),
     friendships,
     groups: buildDemoGroups(),
     members: buildDemoMembers(),

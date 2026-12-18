@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { ChevronDown, ChevronRight, HandCoins, LayoutGrid, Plus, UserPlus, Users } from 'lucide-react'
+import { ChevronDown, ChevronRight, HandCoins, LayoutGrid, Plus, UserCog, UserPlus, Users } from 'lucide-react'
 import { useApp } from '../lib/store/AppStore'
 import { expensesBetween, expenseTotalCents, friendProfiles, groupExpenses, myExpenses } from '../lib/derive'
 import { counterpartBalances, overallNetCents, pairwiseBalance, simplifiedBalance } from '../lib/scopes'
@@ -80,7 +80,7 @@ export default function AccountsPage() {
               type="button"
               onClick={() => setSettleOpen(true)}
               aria-label="Settle up"
-              className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl bg-white px-3 text-sm font-semibold text-gray-700 ring-1 ring-line hover:bg-gray-50"
+              className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl bg-surface px-3 text-sm font-semibold text-gray-700 ring-1 ring-line hover:bg-gray-50"
             >
               <HandCoins size={17} /> <span className="hidden sm:inline">Settle up</span>
             </button>
@@ -91,7 +91,7 @@ export default function AccountsPage() {
         }
       />
 
-      <section className={cn('rounded-3xl p-5 shadow-sm', overall > 0 ? 'bg-emerald-600 text-white' : overall < 0 ? 'bg-rose-600 text-white' : 'bg-white text-gray-800 ring-1 ring-line')}>
+      <section className={cn('rounded-3xl p-5 shadow-sm', overall > 0 ? 'bg-emerald-600 text-white' : overall < 0 ? 'bg-rose-600 text-white' : 'bg-surface text-gray-800 ring-1 ring-line')}>
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <div className="text-sm font-medium opacity-80">{overall > 0 ? 'You are owed' : overall < 0 ? 'You owe' : 'You’re all settled up'}</div>
@@ -104,6 +104,7 @@ export default function AccountsPage() {
             {owed.slice(0, 4).map(([id, cents]) => (
               <li key={id} className="flex items-center gap-2">
                 <span className="font-semibold">{profileById(id)?.name ?? 'Someone'}</span>
+                {profileById(id)?.archived_at && <span className="text-xs opacity-70">(removed)</span>}
                 <span className="opacity-80">{cents > 0 ? 'owes you' : 'you owe'}</span>
                 <span className="font-semibold tabular-nums">{formatMoney(Math.abs(cents), currency)}</span>
               </li>
@@ -122,7 +123,7 @@ export default function AccountsPage() {
           collapsed={collapsed.groups}
           onToggle={() => toggle('groups')}
           action={
-            <button type="button" onClick={() => setCreateOpen(true)} aria-label="New group" className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl bg-white text-gray-700 ring-1 ring-line hover:bg-gray-50">
+            <button type="button" onClick={() => setCreateOpen(true)} aria-label="New group" className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl bg-surface text-gray-700 ring-1 ring-line hover:bg-gray-50">
               <Plus size={18} />
             </button>
           }
@@ -147,7 +148,7 @@ export default function AccountsPage() {
                 const count = expenses.filter((e) => !e.is_payment).length
                 return (
                   <li key={g.id}>
-                    <Link to={`/groups/${g.id}`} className="flex items-center gap-4 rounded-2xl bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.06)] transition-shadow hover:shadow-md">
+                    <Link to={`/groups/${g.id}`} className="flex items-center gap-4 rounded-2xl bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.06)] transition-shadow hover:shadow-md">
                       <GroupAvatar group={g} />
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-[17px] font-semibold">{g.name}</div>
@@ -187,7 +188,7 @@ export default function AccountsPage() {
           collapsed={collapsed.friends}
           onToggle={() => toggle('friends')}
           action={
-            <button type="button" onClick={() => setAddOpen(true)} aria-label="Add friend" className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl bg-white text-gray-700 ring-1 ring-line hover:bg-gray-50">
+            <button type="button" onClick={() => setAddOpen(true)} aria-label="Add friend" className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl bg-surface text-gray-700 ring-1 ring-line hover:bg-gray-50">
               <UserPlus size={18} />
             </button>
           }
@@ -207,7 +208,7 @@ export default function AccountsPage() {
             <ul className="space-y-3">
               {friendRows.map(({ friend, count, net }) => (
                 <li key={friend.id}>
-                  <Link to={`/friends/${friend.id}`} className="flex items-center gap-4 rounded-2xl bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.06)] transition-shadow hover:shadow-md">
+                  <Link to={`/friends/${friend.id}`} className="flex items-center gap-4 rounded-2xl bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.06)] transition-shadow hover:shadow-md">
                     <Avatar profile={friend} size="lg" />
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-[17px] font-semibold">{friend.name}</div>
@@ -232,6 +233,10 @@ export default function AccountsPage() {
             </ul>
           )}
         </Fold>
+
+        <Link to="/people" className="mt-5 flex items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-medium text-brand-ink transition-colors hover:bg-brand/5">
+          <UserCog size={16} /> Manage people and who can sign in
+        </Link>
       </div>
 
       <GroupFormSheet open={createOpen} onClose={() => setCreateOpen(false)} />
@@ -253,8 +258,8 @@ function Fold({ id, icon, title, summary, collapsed, onToggle, action, children 
   return (
     <section>
       <div className="flex items-center gap-2">
-        <button type="button" onClick={onToggle} aria-expanded={!collapsed} aria-controls={id} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors hover:bg-white/70">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand/10 text-brand">{icon}</span>
+        <button type="button" onClick={onToggle} aria-expanded={!collapsed} aria-controls={id} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors hover:bg-surface/70">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand/10 text-brand-ink">{icon}</span>
           <span className="min-w-0 flex-1">
             <span className="block text-[17px] font-bold leading-tight">{title}</span>
             <span className="block truncate text-xs text-ink-soft">{summary}</span>

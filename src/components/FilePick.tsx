@@ -29,7 +29,7 @@ export function FilePick({ accept, hint, onFile, busy, children }: { accept: str
       }}
       className={cn(
         'flex cursor-pointer flex-col items-center justify-center rounded-3xl border-2 border-dashed px-6 py-12 text-center transition-colors',
-        over ? 'border-brand bg-brand/5' : 'border-line bg-white hover:border-gray-300',
+        over ? 'border-brand bg-brand/5' : 'border-line bg-surface hover:border-gray-300',
       )}
     >
       <input
@@ -50,7 +50,7 @@ export function FilePick({ accept, hint, onFile, busy, children }: { accept: str
         </span>
       ) : (
         <>
-          <span className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-brand/10 text-brand">{children ?? <Upload size={26} />}</span>
+          <span className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-brand/10 text-brand-ink">{children ?? <Upload size={26} />}</span>
           <span className="text-base font-semibold">Drop a file here or tap to choose</span>
           <span className="mt-1 text-sm text-ink-soft">
             <FileText size={14} className="mr-1.5 inline-block align-[-2px]" />

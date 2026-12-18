@@ -1,5 +1,6 @@
-import type { Activity, Budget, Expense, Friendship, Group, GroupMember, ImportBatch, MerchantRule, PaymentMethod, Profile } from '../types'
+import type { Activity, AllowedEmail, Budget, Expense, Friendship, Group, GroupMember, ImportBatch, MerchantRule, PaymentMethod, Profile } from '../types'
 import type { Snapshot, WriteBatch } from './types'
+import { nowISO } from '../id'
 
 function byKey<T>(key: (t: T) => string) {
   return (list: T[], incoming: T[] | undefined): T[] => {
@@ -12,6 +13,8 @@ function byKey<T>(key: (t: T) => string) {
   }
 }
 
+const emailKey = (email: string | null | undefined): string => (email ?? '').trim().toLowerCase()
+
 /** Applies a write batch to an in-memory snapshot — the mirror of `acct_bulk_write()` in SQL. */
 export function applyBatch(snapshot: Snapshot, batch: WriteBatch): Snapshot {
   const groups = byKey<Group>((g) => g.id)
@@ -23,6 +26,7 @@ export function applyBatch(snapshot: Snapshot, batch: WriteBatch): Snapshot {
   const rules = byKey<MerchantRule>((r) => r.key.toUpperCase())
   const paymentMethods = byKey<PaymentMethod>((m) => m.id)
   const budgets = byKey<Budget>((b) => b.category)
+  const allowedEmails = byKey<AllowedEmail>((a) => a.email)
 
   const removedMembers = new Set((batch.members_delete ?? []).map((m) => `${m.group_id}|${m.profile_id}`))
   const replacedShares = new Set(batch.shares_delete ?? [])
@@ -32,11 +36,31 @@ export function applyBatch(snapshot: Snapshot, batch: WriteBatch): Snapshot {
   const removedMethods = new Set(batch.payment_methods_delete ?? [])
   const removedBudgets = new Set(batch.budgets_delete ?? [])
 
+  // People leaving and coming back, in the same order as the SQL: invitations first, then removal,
+  // then bringing someone back.
+  const withdrawn = new Set((batch.allowed_emails_delete ?? []).map(emailKey))
+  const leaving = new Set(batch.people_remove ?? [])
+  const returning = new Set(batch.people_restore ?? [])
+  let allowed = allowedEmails(snapshot.allowedEmails.map((a) => ({ ...a, email: emailKey(a.email) })), batch.allowed_emails?.map((a) => ({ ...a, email: emailKey(a.email) }))).filter((a) => !withdrawn.has(a.email))
+  for (const p of snapshot.profiles) {
+    if (leaving.has(p.id) && p.email) allowed = allowed.filter((a) => emailKey(a.email) !== emailKey(p.email))
+  }
+  let profiles = byKey<Profile>((p) => p.id)(snapshot.profiles, batch.profiles)
+  if (leaving.size > 0) {
+    const now = nowISO()
+    profiles = profiles.map((p) => (leaving.has(p.id) && !p.archived_at ? { ...p, archived_at: now } : p))
+  }
+  if (returning.size > 0) {
+    // Someone with a login only comes back while their e-mail is on the sign-up list.
+    profiles = profiles.map((p) => (returning.has(p.id) && p.archived_at && (p.user_id === null || allowed.some((a) => emailKey(a.email) === emailKey(p.email))) ? { ...p, archived_at: null } : p))
+  }
+
   return {
-    profiles: byKey<Profile>((p) => p.id)(snapshot.profiles, batch.profiles),
+    profiles,
+    allowedEmails: allowed.sort((a, b) => a.email.localeCompare(b.email)),
     groups: groups(snapshot.groups, batch.groups),
     members: members(
-      snapshot.members.filter((m) => !removedMembers.has(`${m.group_id}|${m.profile_id}`)),
+      snapshot.members.filter((m) => !removedMembers.has(`${m.group_id}|${m.profile_id}`) && !leaving.has(m.profile_id)),
       batch.members,
     ),
     friendships: friendships(snapshot.friendships, batch.friendships),

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { ActivityKind, Budget, Expense, ExpenseShare, Group, GroupMember, ImportBatch, MerchantRule, PaymentKind, PaymentMethod, Profile, StatementTxn } from '../types'
+import type { ActivityKind, AllowedEmail, Budget, Expense, ExpenseShare, Group, GroupMember, ImportBatch, MerchantRule, PaymentKind, PaymentMethod, Profile, StatementTxn } from '../types'
 import { buildShares, validateSplit, type SplitInput } from '../split'
 import { describeExpenseChanges, makeActivity } from '../activity'
 import { PAYMENT_CATEGORY } from '../categories'
@@ -7,10 +7,15 @@ import { fromCents } from '../money'
 import { newId, nowISO } from '../id'
 import { todayISO } from '../dates'
 import { indexShares } from '../derive'
+import { emailKey, emailProblem } from '../people'
 import { DemoStorage } from './demoStorage'
 import { createStorage } from './index'
 import { applyBatch } from './applyBatch'
-import { EMPTY_SNAPSHOT, type AuthResult, type AuthUser, type ExpenseInput, type Snapshot, type WriteBatch } from './types'
+import { EMPTY_SNAPSHOT, type AccessStatus, type AuthResult, type AuthUser, type ExpenseInput, type Snapshot, type WriteBatch } from './types'
+
+const AVATAR_COLORS = ['#3b82f6', '#ec4899', '#10b981', '#f59e0b', '#8b5cf6', '#06b6d4', '#ef4444', '#84cc16', '#f97316', '#14b8a6']
+/** Coming back to the tab after this long reloads, so changes made elsewhere show up. */
+const STALE_MS = 5 * 60 * 1000
 
 export type ToastKind = 'success' | 'error' | 'info'
 export interface Toast {
@@ -46,6 +51,13 @@ export interface PaymentMethodInput {
   color: string
 }
 
+/** Asking someone to sign in. With `profileId` it is a friend who is already in the list. */
+export interface InviteInput {
+  name: string
+  email: string
+  profileId?: string
+}
+
 export interface ImportCommit {
   batch: ImportBatch
   expenses: ExpenseInput[]
@@ -59,8 +71,11 @@ interface AppStoreValue {
   error: string | null
   user: AuthUser | null
   me: Profile | null
-  /** Signed in, but no profile exists for this account yet. */
-  needsProfile: boolean
+  /**
+   * Signed in, but no active profile loaded: whether the account is invited to set one up, was
+   * removed, or was never invited. null while unknown or not applicable.
+   */
+  access: AccessStatus | null
   data: Snapshot
   sharesOf: (expenseId: string) => ExpenseShare[]
   profileById: (id: string | null | undefined) => Profile | undefined
@@ -75,6 +90,20 @@ interface AppStoreValue {
   addMembers: (groupId: string, profileIds: string[]) => Promise<void>
   removeMember: (groupId: string, profileId: string) => Promise<void>
   addFriend: (name: string, email?: string | null) => Promise<Profile>
+  /**
+   * Puts someone on the sign-up list: a friend from the list, or a new person. Throws for bad
+   * input; returns null when the backend refused the change (already reported).
+   */
+  inviteMember: (input: InviteInput) => Promise<Profile | null>
+  /** Takes an invitation back before it was used: by profile, or by e-mail when nobody has signed up with it yet. */
+  cancelInvite: (profileId: string | null, email?: string | null) => Promise<boolean>
+  /**
+   * Takes someone out of the household: off the sign-up list and out of every group, and they can
+   * no longer see or change anything. Their expenses and balances are kept.
+   */
+  removePerson: (profileId: string) => Promise<boolean>
+  /** Brings a removed person back; someone with a login may sign in again. */
+  restorePerson: (profileId: string) => Promise<boolean>
   saveExpense: (input: ExpenseInput) => Promise<Expense>
   deleteExpense: (id: string) => Promise<void>
   recordPayment: (input: PaymentInput) => Promise<void>
@@ -102,8 +131,6 @@ interface AppStoreValue {
 }
 
 const AppContext = createContext<AppStoreValue | null>(null)
-
-const AVATAR_COLORS = ['#3b82f6', '#ec4899', '#10b981', '#f59e0b', '#8b5cf6', '#06b6d4', '#ef4444', '#84cc16', '#f97316', '#14b8a6']
 
 function messageOf(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
@@ -152,8 +179,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [error, setError] = useState<string | null>(null)
   const [data, setData] = useState<Snapshot>(EMPTY_SNAPSHOT)
+  const [access, setAccess] = useState<AccessStatus | null>(null)
   const [toasts, setToasts] = useState<Toast[]>([])
   const toastSeq = useRef(0)
+  const loadedAt = useRef(0)
+  const writesInFlight = useRef(0)
+  /** The signed-in user as refresh() sees it, whatever render it was created in. */
+  const userRef = useRef<AuthUser | null>(null)
+  const updateUser = useCallback((next: AuthUser | null) => {
+    userRef.current = next
+    setUser(next)
+  }, [])
 
   const toast = useCallback((message: string, kind: ToastKind = 'info') => {
     const id = ++toastSeq.current
@@ -165,9 +201,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     try {
       const snapshot = await storage.load()
+      const session = userRef.current
       setData(snapshot)
       setError(null)
       setStatus('ready')
+      loadedAt.current = Date.now()
+      // Signed in without an active profile: ask the backend why, since a non-member may not read it.
+      if (storage.mode === 'supabase' && session && !snapshot.profiles.some((p) => p.user_id === session.id && !p.archived_at)) {
+        setAccess(await storage.accessStatus())
+      } else {
+        setAccess(null)
+      }
     } catch (e) {
       setError(messageOf(e))
       setStatus('error')
@@ -181,13 +225,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     void (async () => {
       const session = await storage.getSession()
       if (!active) return
-      setUser(session)
+      updateUser(session)
       if (session) await refresh()
       else setStatus('ready')
       if (session) stopRealtime = storage.subscribe(() => void refresh())
     })()
     const stopAuth = storage.onSessionChange((next) => {
-      setUser(next)
+      updateUser(next)
       if (next) void refresh()
       else {
         setData(EMPTY_SNAPSHOT)
@@ -199,19 +243,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
       stopAuth()
       stopRealtime?.()
     }
-  }, [storage, refresh])
+  }, [storage, refresh, updateUser])
+
+  // Someone removed while signed in hears nothing from the live updates, so a tab that comes back
+  // after a while reloads — which also picks up changes made on another device in the meantime.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible' || !user || writesInFlight.current > 0 || Date.now() - loadedAt.current < STALE_MS) return
+      void refresh()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [user, refresh])
 
   const sharesIndex = useMemo(() => indexShares(data.shares), [data.shares])
   const sharesOf = useCallback((expenseId: string) => sharesIndex.get(expenseId) ?? [], [sharesIndex])
   const profileById = useCallback((id: string | null | undefined) => (id ? data.profiles.find((p) => p.id === id) : undefined), [data.profiles])
 
-  const me = useMemo(() => data.profiles.find((p) => p.user_id === user?.id) ?? null, [data.profiles, user])
-  const needsProfile = storage.mode === 'supabase' && !!user && status === 'ready' && !me
+  const me = useMemo(() => data.profiles.find((p) => p.user_id === user?.id && !p.archived_at) ?? null, [data.profiles, user])
 
   /** Optimistic write: show the change at once, roll back to the truth if the backend refuses it. */
   const commit = useCallback(
     async (batch: WriteBatch): Promise<boolean> => {
       setData((d) => applyBatch(d, batch))
+      writesInFlight.current += 1
       try {
         await storage.write(batch)
         return true
@@ -223,6 +278,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
           /* the toast already explains the problem */
         }
         return false
+      } finally {
+        writesInFlight.current -= 1
       }
     },
     [storage, toast],
@@ -369,6 +426,104 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return profile
     },
     [me, data.profiles, data.friendships, commit],
+  )
+
+  const inviteMember = useCallback(
+    async (input: InviteInput) => {
+      if (!me) throw new Error('Sign in first.')
+      const email = emailKey(input.email)
+      const problem = emailProblem(email)
+      if (problem) throw new Error(problem)
+      const name = input.name.trim()
+      if (!name) throw new Error('Enter their name.')
+      const friend = input.profileId ? data.profiles.find((p) => p.id === input.profileId) : undefined
+      if (input.profileId && (!friend || friend.archived_at)) throw new Error('That person is no longer in the list.')
+      if (friend?.user_id) throw new Error(`${friend.name} can already sign in.`)
+      // One address, one person.
+      const holder = data.profiles.find((p) => p.id !== friend?.id && emailKey(p.email) === email)
+      if (holder) {
+        throw new Error(
+          holder.archived_at
+            ? `${email} belongs to ${holder.name}, who was removed. Add them back instead.`
+            : `${email} is already in your list as ${holder.name}.`,
+        )
+      }
+      const now = nowISO()
+      const invited: AllowedEmail = friend
+        ? { email, name: friend.name, avatar_color: friend.avatar_color, avatar_emoji: friend.avatar_emoji, default_currency: friend.default_currency }
+        : { email, name, avatar_color: AVATAR_COLORS[data.profiles.length % AVATAR_COLORS.length]!, avatar_emoji: null, default_currency: me.default_currency }
+      const person: Profile = friend ?? {
+        id: newId(),
+        user_id: null,
+        name,
+        email,
+        avatar_color: invited.avatar_color,
+        avatar_emoji: null,
+        default_currency: me.default_currency,
+        created_by: me.id,
+        archived_at: null,
+        created_at: now,
+      }
+      const saved = await commit({
+        // The profile carries the address too, so signing in later attaches the login to this very person.
+        profiles: [friend ? { ...friend, email } : person],
+        allowed_emails: [invited],
+        ...(friend ? {} : { friendships: [{ profile_id: me.id, friend_id: person.id, created_at: now }] }),
+        activity: [makeActivity({ kind: 'person_invited', actor: me.id, target: person.id, detail: { name: person.name }, at: now })],
+      })
+      return saved ? { ...person, email } : null
+    },
+    [me, data.profiles, commit],
+  )
+
+  const cancelInvite = useCallback(
+    async (profileId: string | null, email: string | null | undefined = undefined): Promise<boolean> => {
+      const person = profileId ? data.profiles.find((p) => p.id === profileId) : undefined
+      if (person?.archived_at) return false
+      if (person?.user_id) throw new Error(`${person.name} has already signed in.`)
+      const address = emailKey(person ? person.email : email)
+      if (!address) throw new Error('There is no e-mail address to take back.')
+      return commit({
+        allowed_emails_delete: [address],
+        activity: [
+          makeActivity({ kind: 'person_uninvited', actor: me?.id ?? null, target: person?.id ?? null, detail: { name: person?.name ?? data.allowedEmails.find((a) => a.email === address)?.name ?? address } }),
+        ],
+      })
+    },
+    [me, data.profiles, data.allowedEmails, commit],
+  )
+
+  const removePerson = useCallback(
+    async (profileId: string): Promise<boolean> => {
+      if (profileId === me?.id) throw new Error('You can’t remove yourself.')
+      const person = data.profiles.find((p) => p.id === profileId)
+      if (!person || person.archived_at) return false
+      return commit({
+        people_remove: [person.id],
+        activity: [makeActivity({ kind: 'person_removed', actor: me?.id ?? null, target: person.id, detail: { name: person.name } })],
+      })
+    },
+    [me, data.profiles, commit],
+  )
+
+  const restorePerson = useCallback(
+    async (profileId: string): Promise<boolean> => {
+      const person = data.profiles.find((p) => p.id === profileId)
+      if (!person?.archived_at) return false
+      return commit({
+        // Whoever has a login comes back able to use it, so their address goes on the list in the same breath.
+        ...(person.user_id && person.email
+          ? {
+              allowed_emails: [
+                { email: emailKey(person.email), name: person.name, avatar_color: person.avatar_color, avatar_emoji: person.avatar_emoji, default_currency: person.default_currency },
+              ],
+            }
+          : {}),
+        people_restore: [person.id],
+        activity: [makeActivity({ kind: 'person_restored', actor: me?.id ?? null, target: person.id, detail: { name: person.name } })],
+      })
+    },
+    [me, data.profiles, commit],
   )
 
   const saveExpense = useCallback(
@@ -596,7 +751,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     error,
     user,
     me,
-    needsProfile,
+    access,
     data,
     sharesOf,
     profileById,
@@ -611,6 +766,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     addMembers,
     removeMember,
     addFriend,
+    inviteMember,
+    cancelInvite,
+    removePerson,
+    restorePerson,
     saveExpense,
     deleteExpense,
     recordPayment,

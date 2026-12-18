@@ -4,6 +4,7 @@ import { useApp } from '../lib/store/AppStore'
 import { cn } from '../lib/cn'
 import { Avatar } from './Avatar'
 import { LinkToAdd } from './LinkToAdd'
+import { ThemeToggleButton } from './Appearance'
 import { Toasts } from './Toasts'
 
 const TABS = [
@@ -25,7 +26,7 @@ export function AppShell() {
   const wide = pathname === '/'
   return (
     <div className="min-h-screen">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-line bg-white lg:flex">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-line bg-surface lg:flex">
         <NavLink to="/" className="flex items-center gap-3 px-6 pb-2 pt-6">
           <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-brand text-white shadow-sm">
             <ChartPie size={20} />
@@ -38,7 +39,7 @@ export function AppShell() {
               key={t.to}
               to={t.to}
               end={t.end}
-              className={() => cn('flex items-center gap-3 rounded-xl px-3 py-2.5 text-[15px] font-medium transition-colors', isActive(t) ? 'bg-brand/10 text-brand' : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900')}
+              className={() => cn('flex items-center gap-3 rounded-xl px-3 py-2.5 text-[15px] font-medium transition-colors', isActive(t) ? 'bg-brand/10 text-brand-ink' : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900')}
             >
               <t.icon size={20} />
               {t.label}
@@ -60,6 +61,7 @@ export function AppShell() {
               <ArrowUpRight size={16} className="text-gray-400" />
             </NavLink>
           )}
+          <ThemeToggleButton className="mt-1" />
           {mode === 'demo' && <p className="mt-2 px-2 text-xs text-ink-soft">Demo mode — changes stay in this browser.</p>}
         </div>
       </aside>
@@ -70,7 +72,7 @@ export function AppShell() {
         </main>
       </div>
 
-      <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line bg-white/95 backdrop-blur lg:hidden" aria-label="Main">
+      <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 backdrop-blur lg:hidden" aria-label="Main">
         <div className="grid h-16 grid-cols-5 items-center">
           <TabLink tab={TABS[0]!} active={isActive(TABS[0]!)} />
           <TabLink tab={TABS[1]!} active={isActive(TABS[1]!)} />
@@ -97,7 +99,7 @@ function addTarget(pathname: string): string {
 
 function TabLink({ tab, active }: { tab: (typeof TABS)[number]; active: boolean }) {
   return (
-    <NavLink to={tab.to} end={tab.end} className={cn('flex flex-col items-center gap-1 py-2 text-[11px] font-medium transition-colors', active ? 'text-brand' : 'text-gray-500')}>
+    <NavLink to={tab.to} end={tab.end} className={cn('flex flex-col items-center gap-1 py-2 text-[11px] font-medium transition-colors', active ? 'text-brand-ink' : 'text-gray-500')}>
       <tab.icon size={22} strokeWidth={active ? 2.4 : 2} />
       {tab.label}
     </NavLink>

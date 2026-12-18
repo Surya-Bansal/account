@@ -14,6 +14,9 @@ Built to live at `account.mydietlog.com`.
   due date and a note when a charge is higher than usual.
 - **Accounts** — groups (home, a trip) and friends on one page, each a list that folds away, with
   balances and simplified settle-up. Friends don't need an account.
+- **People** — invite someone to sign in, see who has, and remove someone again. Their expenses
+  and balances are kept.
+- **Dark mode** — light, dark, or follow the device, remembered per browser.
 - **Add expense** — choose how it was paid (Cash, Scotiabank, PC, Costco CIBC, Walmart, Rogers
   card — rename them or add your own), attach a receipt photo, and get suggestions from your
   earlier expenses while you type. Four ways to split: equal, exact, percent, shares.
@@ -63,16 +66,42 @@ Everything it creates starts with `acct_`, and nothing else in the project is to
    sign in.
 
 Each person who signs in gets the profile from step 1, and everyone who can sign in is
-automatically friends with everyone else.
+automatically friends with everyone else. Anyone else you want to join later is invited from the
+app itself — see [People: who can sign in](#people-who-can-sign-in).
 
 > If Supabase's "Confirm email" is switched on for your project, creating an account sends a
 > confirmation e-mail. You can turn it off under **Authentication → Providers → Email** if you
 > would rather not have that step for a two-person household.
 
-> **Already set up before the Overview, budgets and receipts were added?** Run
-> `supabase/schema.sql` once more. It adds what is new (the ways of paying, budgets, the receipt
-> fields and a private `acct_receipts` storage bucket) and leaves everything else as it is. Until
-> then the app says the database needs updating.
+> **Already set up before the People page and dark mode were added?** Run `supabase/schema.sql`
+> once more. It tightens the access rules (see below) and adds what inviting and removing people
+> need, and leaves everything else as it is. Until then the app says the database needs updating
+> when you try to invite or remove someone.
+
+## People: who can sign in
+
+Open **Settings → People and sign-in** (or **Manage people and who can sign in** at the bottom of
+the Accounts page).
+
+- **Invite someone.** Give a name and an e-mail address. They then open the site, choose
+  **Create account** with that address, and set their own password. Nothing is e-mailed: tell them
+  yourself. A friend who is already in your list can be invited from their row, and keeps their
+  history when they sign in.
+- **Remove someone.** They come off the sign-up list and out of every group, and they can no
+  longer sign in to see or change anything. **Their expenses and balances stay** — nothing is
+  deleted, and they still appear by name on what they paid or owe. You can't remove yourself.
+- **Add someone back.** Removed people are listed at the bottom of the page. Adding someone back
+  does not put them back in their groups; do that from each group's page.
+
+What removal does *not* do: delete their Supabase login. They can still type their password at the
+sign-in page, but they then land on a screen saying they no longer have access. To delete the
+login itself: Supabase **Authentication → Users**, find the account, **⋯ → Delete user**.
+
+## Appearance
+
+**Settings → Appearance** (or the sun/moon button at the bottom of the sidebar on a computer)
+switches between light, dark and system. Until you choose, the app follows the device's own dark
+mode setting. The choice is kept in the browser, separately on each device.
 
 ## Put it online at account.mydietlog.com
 
@@ -196,28 +225,36 @@ PDF statements, SheetJS for Excel.
 
 **How data is protected**
 
-- Row-level security is on for every table: only signed-in users can read, and the public anon
-  key can do nothing.
-- The tables are read-only even when signed in. Every change goes through one Postgres function,
-  `acct_bulk_write`, which checks that you are signed in and applies the whole change in one
-  transaction — so a save either fully happens or not at all.
-- Sign-up is limited to the e-mail addresses in `acct_allowed_emails`; anyone else is rejected.
+- Row-level security is on for every table: only household members — people with an active
+  profile — can read anything. Having an account in the Supabase project is not enough (so an
+  account made for another app in the same project sees nothing here), the public anon key can do
+  nothing, and someone removed on the People page is shut out from that moment on.
+- The tables are read-only even for members. Every change goes through one Postgres function,
+  `acct_bulk_write`, which checks that you are a household member and applies the whole change in
+  one transaction — so a save either fully happens or not at all.
+- Sign-up is limited to the e-mail addresses in `acct_allowed_emails` — the list the People page
+  manages; anyone else is rejected.
 - Receipt photos are in a private storage bucket with its own access rules, never public.
 
 **Layout**
 
 ```
 wrangler.jsonc           how Cloudflare publishes the built site (dist/ as a single-page app)
-supabase/schema.sql      database: tables, security, sign-up trigger, acct_bulk_write, receipt bucket
-src/lib                  money, splits, balances, categories, overview maths, import parsers, matching
+supabase/schema.sql      database: tables, access rules, sign-up trigger, acct_bulk_write, receipt bucket
+src/lib                  money, splits, balances, categories, overview maths, import parsers, matching, appearance
 src/lib/store            data layer: Supabase storage, demo storage, the app store
 src/pages, src/components  the screens
 tests                    unit tests, including schema.sql run in an in-process Postgres
 ```
 
 `tests/schema.test.ts` runs the real `schema.sql` in [PGlite](https://pglite.com) (Postgres
-compiled to WebAssembly) and exercises the sign-up trigger, row-level security and every kind of
-write the app makes, so changes to the schema are checked without a Supabase project.
+compiled to WebAssembly) and exercises the sign-up trigger, row-level security, inviting and
+removing people, and every kind of write the app makes, so changes to the schema are checked
+without a Supabase project.
+
+Dark mode lives in one place, `src/index.css`: under `.dark` the same colour names are given dark
+values, so screens carry no dark-mode classes of their own except where something must stay the
+same in both modes.
 
 The `xlsx` dependency is installed from SheetJS's own release archive rather than npm, because
 the version on npm has an unresolved security advisory.
