@@ -27,10 +27,11 @@ Built to live at `account.mydietlog.com`.
   Shortcuts: `>100`, `<50`, `#groceries`.
 - **Export to Excel** — one workbook with every expense plus month-by-category and
   month-by-way-of-paying sheets.
-- **Import** — bring in an expense history from another app's CSV export, or import bank
-  statements (Scotiabank, BMO, CIBC, PC Financial and others; PDF, CSV, Excel, OFX/QBO).
-  Similar names are matched against your earlier expenses and a Canadian merchant list, and you
-  confirm before anything is added. The names you confirm are remembered for next time.
+- **Import** — bring in an expense history from another app's CSV export, as your household's own
+  spending or shared with balances kept; or import bank statements (Scotiabank, BMO, CIBC, PC
+  Financial and others; PDF, CSV, Excel, OFX/QBO). Similar names are matched against your earlier
+  expenses and a Canadian merchant list, and you confirm before anything is added. The names you
+  confirm are remembered for next time.
 - **Activity** — everything that changed, who did it and what exactly was edited.
 
 ---
@@ -201,18 +202,26 @@ deploy time. Add it only if you switch to Pages.
 ## Bring in an expense history from another app
 
 If the app you used before can export expenses as CSV (a file with a `Date, Description, Category,
-Cost` header and one column per member), it can be imported with every date, category and split
-kept.
+Cost` header and one column per member), it can be imported with every date, description, category
+and amount kept.
 
 1. In Accounts: **Settings → Import → From a CSV export**, and upload the file.
-2. Match each member to a profile here (it guesses for you), choose the group to import into or
-   create a new one, then review.
-3. The review shows the balances the import will produce and checks them against the "Total
-   balance" row in the file. Open **What's coming in** to see every row before you commit.
+2. Choose how to bring it in:
+   - **Household only** — for your own home. Each expense goes in once, belonging to whoever paid
+     it, so nothing is split and nobody owes anybody. Payments and settle-ups in the file are left
+     out: they only move money between people. Who paid is read from the file, or everything can go
+     under your own name.
+   - **Shared, with balances** — for a trip, or people you settle up with. Who paid and who owes
+     what is kept for every expense, and the result is checked against the file's own "Total
+     balance" row. Settle-ups typed up as expenses ("Settle all balances") come in as payments, so
+     they don't count as spending.
+3. Say which of your people the file's member columns belong to, and pick the group (your home
+   group is chosen to begin with).
+4. Review. It shows what is coming in — by category and by who paid, with every row under
+   **What's coming in** — before you commit.
 
-Expenses and payments keep their original dates, so month groupings and the Overview are right
-from the start. Importing the same file twice would duplicate its expenses, so each export is
-imported once.
+Importing the same file twice would duplicate its expenses. When most of a file is already in your
+account, the app says so and asks you to confirm before adding it again.
 
 ## Import bank statements
 

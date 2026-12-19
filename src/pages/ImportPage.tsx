@@ -20,7 +20,7 @@ export default function ImportPage() {
             <Upload size={22} />
           </span>
           <h2 className="font-semibold">From a CSV export</h2>
-          <p className="mt-1 text-sm text-ink-soft">Upload a CSV export of your expenses from another app. Every expense keeps its date, category and who paid — balances come out exactly as they were.</p>
+          <p className="mt-1 text-sm text-ink-soft">Upload a CSV export of your expenses from another app. Every expense keeps its date, category and amount. Bring it in as your household’s own spending, with nobody owing anybody, or keep who paid and who owes what.</p>
         </Link>
         <Link to="/import/statement" className="group rounded-2xl bg-surface p-5 shadow-[0_1px_2px_rgba(16,24,40,0.06)] transition-shadow hover:shadow-md">
           <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-sky-50 text-sky-600">

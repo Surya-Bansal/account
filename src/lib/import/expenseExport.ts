@@ -1,5 +1,7 @@
 import type { Profile } from '../types'
+import type { ExpenseInput } from '../store/types'
 import { normalizeCategory } from '../categories'
+import { newId } from '../id'
 import { parseAmountCents } from './amount'
 import { parseDateString } from './dates'
 import { diceSimilarity, normalizeDescriptor } from './normalize'
@@ -99,7 +101,8 @@ export function parseExpenseExport(rows: string[][]): ExpenseExportParse {
     if (currencyRaw && currencyRaw.length === 3) result.currency = currencyRaw
     const amount = Math.abs(parseAmountCents(costRaw) ?? 0)
     const categoryRaw = (row[iCat] ?? '').trim()
-    const { category, matched } = normalizeCategory(categoryRaw)
+    const isPayment = isSettlement(categoryRaw, description)
+    const { category, matched } = normalizeCategory(isPayment ? 'Payment' : categoryRaw)
     const date = dateRaw ? parseDateString(dateRaw, { order: 'auto', defaultYear: 2000 })?.iso ?? null : null
     const issueParts: string[] = []
     if (!date) issueParts.push('Unreadable date')
@@ -121,12 +124,20 @@ export function parseExpenseExport(rows: string[][]): ExpenseExportParse {
       amount,
       currency: result.currency,
       nets: involved,
-      isPayment: categoryRaw.toLowerCase() === 'payment',
+      isPayment,
       issue: issueParts.length ? issueParts.join('; ') : null,
       raw,
     })
   }
   return result
+}
+
+/**
+ * Rows that only move money between people, so they are not spending: filed under "Payment", or a
+ * settle-up that was typed up as an expense ("Settle all balances") to square a group.
+ */
+export function isSettlement(categoryRaw: string, description: string): boolean {
+  return categoryRaw.trim().toLowerCase() === 'payment' || /^\s*settle\s+(?:all\s+)?(?:up\b|balances?\b)/i.test(description)
 }
 
 export interface ParticipantDraft {
@@ -184,6 +195,138 @@ export function paymentDescription(row: ExportRow, mapping: Record<string, strin
   const from = nameOf(mapping[payer[0]!.column]!)
   const to = nameOf(mapping[receiver[0]!.column]!)
   return from && to ? `${from} paid ${to}` : row.description
+}
+
+/** Who paid, going by the export's own amounts: the member with the largest positive net fronted the money. Null when nobody's is. */
+export function payerFromExport(row: ExportRow, mapping: Record<string, string>): string | null {
+  let best: { cents: number; id: string } | null = null
+  for (const n of row.nets) {
+    const id = mapping[n.column]
+    if (!id || n.cents <= 0) continue
+    if (!best || n.cents > best.cents) best = { cents: n.cents, id }
+  }
+  return best?.id ?? null
+}
+
+export interface HouseholdRow {
+  row: ExportRow
+  /** The one person on the expense: whoever paid it, who also bears all of it. */
+  payerProfileId: string
+  /** The file does not say who paid (nobody's amount is positive), so the payer was assumed. */
+  assumed: boolean
+}
+
+export interface HouseholdPlan {
+  rows: HouseholdRow[]
+  /** Payments and settle-ups in the file. They only move money between people, so they are left out. */
+  leftOut: number
+  /** Expenses that cannot come in, because nobody on them is matched to a person here. */
+  unmapped: number
+  /** cents */
+  total: number
+  paidBy: { profile_id: string; cents: number; count: number }[]
+  byCategory: Map<string, number>
+}
+
+/**
+ * A household's own history: every expense once, belonging to whoever paid it — one person on
+ * each, so nothing is split and nobody owes anybody. Who owes whom is kept only for people you
+ * settle up with; a home's spending is simply the home's.
+ */
+export function planHousehold(
+  parsed: ExpenseExportParse,
+  mapping: Record<string, string>,
+  opts: { alwaysMe: boolean; meId: string | null; fallbackPayerProfileId: string | null },
+): HouseholdPlan {
+  const plan: HouseholdPlan = { rows: [], leftOut: 0, unmapped: 0, total: 0, paidBy: [], byCategory: new Map() }
+  for (const row of parsed.rows) {
+    if (row.isPayment) {
+      plan.leftOut++
+      continue
+    }
+    const read = opts.alwaysMe ? null : payerFromExport(row, mapping)
+    const payerProfileId = opts.alwaysMe ? opts.meId : (read ?? opts.fallbackPayerProfileId)
+    if (!payerProfileId) {
+      plan.unmapped++
+      continue
+    }
+    plan.rows.push({ row, payerProfileId, assumed: !opts.alwaysMe && !read })
+    plan.total += row.amount
+    const paid = plan.paidBy.find((p) => p.profile_id === payerProfileId)
+    if (paid) {
+      paid.cents += row.amount
+      paid.count++
+    } else plan.paidBy.push({ profile_id: payerProfileId, cents: row.amount, count: 1 })
+    plan.byCategory.set(row.category, (plan.byCategory.get(row.category) ?? 0) + row.amount)
+  }
+  plan.paidBy.sort((a, b) => b.cents - a.cents)
+  return plan
+}
+
+/** What had to be assumed about an expense before it comes in. */
+export function householdNotes(item: HouseholdRow, nameOf: (profileId: string) => string | undefined): string[] {
+  const { row } = item
+  const notes: string[] = []
+  if (item.assumed) notes.push(`The file does not say who paid; recorded as paid by ${nameOf(item.payerProfileId) ?? 'the person chosen above'}`)
+  if (!row.date) notes.push('No readable date; today is used')
+  if (row.amount === 0) notes.push('Zero amount')
+  if (!row.categoryMatched) notes.push(`Unknown category "${row.categoryRaw}" — filed as ${row.category}`)
+  return notes
+}
+
+/** Imports carry the real date, so the activity feed shows when an expense happened. */
+const importedAt = (row: ExportRow, now: string): string => (row.date ? new Date(`${row.date}T12:00:00`).toISOString() : now)
+
+/** The household plan as rows to save: each expense with the one person on it who paid — and bears — all of it. */
+export function householdExpenses(plan: HouseholdPlan, opts: { groupId: string; batchId: string; today: string; now: string }): ExpenseInput[] {
+  return plan.rows.map((item) => ({
+    new_id: newId(),
+    group_id: opts.groupId,
+    description: item.row.description,
+    amountCents: item.row.amount,
+    currency: item.row.currency,
+    category: item.row.category,
+    date: item.row.date ?? opts.today,
+    participants: [item.payerProfileId],
+    payers: [{ profile_id: item.payerProfileId, amount: item.row.amount }],
+    method: 'equal',
+    is_payment: false,
+    source: 'csv_import',
+    import_batch_id: opts.batchId,
+    created_at: importedAt(item.row, opts.now),
+  }))
+}
+
+/** The whole file as rows to save, with who paid and who owes what exactly as the file has it. */
+export function sharedExpenses(
+  parsed: ExpenseExportParse,
+  mapping: Record<string, string>,
+  opts: { groupId: string; batchId: string; defaultPayerProfileId: string; nameOf: (profileId: string) => string | undefined; today: string; now: string },
+): ExpenseInput[] {
+  return parsed.rows.flatMap((row) => {
+    const draft = buildExportShares(row, mapping, { defaultPayerProfileId: opts.defaultPayerProfileId })
+    // Rows with nobody matched are not imported.
+    if (!draft.payerProfileId) return []
+    return [
+      {
+        new_id: newId(),
+        group_id: opts.groupId,
+        description: paymentDescription(row, mapping, opts.nameOf),
+        amountCents: row.amount,
+        currency: row.currency,
+        category: row.category,
+        date: row.date ?? opts.today,
+        participants: draft.participants.map((p) => p.profile_id),
+        payers: [{ profile_id: draft.payerProfileId, amount: row.amount }],
+        method: 'exact',
+        values: Object.fromEntries(draft.participants.map((p) => [p.profile_id, Math.round(p.owed * 100)])),
+        is_payment: row.isPayment,
+        source: 'csv_import',
+        import_batch_id: opts.batchId,
+        created_at: importedAt(row, opts.now),
+      },
+    ]
+  })
 }
 
 /** Best profile for a column header like "Alex Reed" or "Sandra". */

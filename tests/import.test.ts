@@ -1,12 +1,37 @@
 import { describe, expect, it } from 'vitest'
 import { parseCsv } from '../src/lib/import/csv'
-import { buildExportShares, guessProfileForColumn, parseExpenseExport, paymentDescription } from '../src/lib/import/expenseExport'
+import {
+  buildExportShares,
+  guessProfileForColumn,
+  householdExpenses,
+  householdNotes,
+  isSettlement,
+  parseExpenseExport,
+  payerFromExport,
+  paymentDescription,
+  planHousehold,
+  sharedExpenses,
+} from '../src/lib/import/expenseExport'
 import { BalanceGraph } from '../src/lib/balance'
+import { PAYMENT_CATEGORY } from '../src/lib/categories'
+import { fromCents } from '../src/lib/money'
+import { buildShares, validateSplit } from '../src/lib/split'
+import type { ExpenseInput } from '../src/lib/store/types'
 import { fingerprint } from '../src/lib/import/fingerprint'
-import type { MerchantRule, Profile } from '../src/lib/types'
+import type { ExpenseShare, MerchantRule, Profile } from '../src/lib/types'
 import { createMatcher, ruleKeyFor } from '../src/lib/import/match'
 import { lookupDirectory } from '../src/lib/import/directory'
 import { diceSimilarity, normalizeDescriptor } from '../src/lib/import/normalize'
+
+/** The shares the app would store for each expense, having checked each one the way a save does. */
+function savedShares(inputs: ExpenseInput[]): ExpenseShare[][] {
+  return inputs.map((input) => {
+    const split = { amountCents: input.amountCents, participants: input.participants, method: input.method, payers: input.payers, values: input.values }
+    expect(validateSplit(split), input.description).toBeNull()
+    // Stored the way the app stores them: dollars.
+    return buildShares(split).map((s) => ({ expense_id: input.new_id!, profile_id: s.profile_id, paid: fromCents(s.paid), owed: fromCents(s.owed) }))
+  })
+}
 
 describe('CSV export of expenses', () => {
   const csv = [
@@ -111,6 +136,140 @@ describe('CSV export of expenses', () => {
     // "Sana" is a nickname of Sandra: a weak guess the user confirms in the wizard.
     expect(guessProfileForColumn('Sandra', profiles)).toMatchObject({ profile: { id: 'sana' } })
     expect(guessProfileForColumn('Robin H.', profiles)).toBeNull()
+  })
+})
+
+describe('bringing an export in as the household’s own expenses', () => {
+  const csv = [
+    'Date,Description,Category,Cost,Currency,Alex Reed,Sammy',
+    '2025-03-18,Beach house,Rent,1000.00,CAD,-500.00,500.00',
+    '2025-03-18,Bookshelf,Furniture,234.45,CAD,117.23,-117.23',
+    '2025-04-03,Alex R. paid Sam,Payment,500.00,CAD,500.00,-500.00',
+    '2025-04-29,Settle all balances,General,300.00,CAD,-300.00,300.00',
+    '2026-04-16,Food truck,Dining out,21.13,CAD,0.00,0.00',
+    '2026-05-02,Kite flying,Sports gear,10.00,CAD,5.00,-5.00',
+    '2026-05-17,Granola,Groceries,73.29,CAD,73.29,-73.29',
+    '2026-12-16,Total balance, , ,CAD,-1234.56,1234.56',
+  ].join('\n')
+  const parsed = parseExpenseExport(parseCsv(csv))
+  const mapping = { 'Alex Reed': 'alex', Sammy: 'sam' }
+  const opts = { alwaysMe: false, meId: 'alex', fallbackPayerProfileId: 'alex' }
+  const when = { groupId: 'home', batchId: 'batch', today: '2026-12-19', now: '2026-12-19T12:00:00.000Z' }
+  const nameOf = (id: string) => ({ alex: 'Alex', sam: 'Sam' })[id]
+
+  it('tells a settle-up typed up as an expense from real spending', () => {
+    expect(isSettlement('Payment', 'Alex R. paid Sam')).toBe(true)
+    expect(isSettlement('General', 'Settle all balances')).toBe(true)
+    expect(isSettlement('Groceries', 'Costco run')).toBe(false)
+    expect(isSettlement('General', 'Settling into the new flat')).toBe(false)
+    // Both kinds come out of the parser as payments, filed under Payment.
+    expect(parsed.rows.filter((r) => r.isPayment).map((r) => r.description)).toEqual(['Alex R. paid Sam', 'Settle all balances'])
+    expect(parsed.rows.filter((r) => r.isPayment).every((r) => r.category === PAYMENT_CATEGORY)).toBe(true)
+  })
+
+  it('puts one person on each expense — whoever paid — and leaves settle-ups out', () => {
+    const plan = planHousehold(parsed, mapping, opts)
+    expect(plan.rows.map((r) => [r.row.description, r.payerProfileId, r.assumed])).toEqual([
+      ['Beach house', 'sam', false],
+      ['Bookshelf', 'alex', false],
+      ['Food truck', 'alex', true],
+      ['Kite flying', 'alex', false],
+      ['Granola', 'alex', false],
+    ])
+    expect(plan.leftOut).toBe(2)
+    expect(plan.unmapped).toBe(0)
+    // The cost of every real expense, whole: 1000 + 234.45 + 21.13 + 10 + 73.29.
+    expect(plan.total).toBe(133887)
+    expect(plan.paidBy).toEqual([
+      { profile_id: 'sam', cents: 100000, count: 1 },
+      { profile_id: 'alex', cents: 33887, count: 4 },
+    ])
+    expect(Object.fromEntries(plan.byCategory)).toEqual({ 'Home rent': 100000, Furniture: 23445, Groceries: 7329, 'Dining out': 2113, General: 1000 })
+  })
+
+  it('saves rows that owe nobody anything', () => {
+    const inputs = householdExpenses(planHousehold(parsed, mapping, opts), when)
+    expect(inputs).toHaveLength(5)
+    expect(inputs.every((e) => e.is_payment === false && e.source === 'csv_import' && e.group_id === 'home' && e.import_batch_id === 'batch')).toBe(true)
+    expect(inputs.map((e) => e.participants)).toEqual([['sam'], ['alex'], ['alex'], ['alex'], ['alex']])
+    const beachHouse = inputs[0]!
+    expect(beachHouse.description).toBe('Beach house')
+    expect(beachHouse.date).toBe('2025-03-18')
+    expect(beachHouse.created_at?.startsWith('2025-03-18')).toBe(true)
+    // Whoever is on an expense paid it all and bears it all, so every balance stays at zero.
+    const graph = new BalanceGraph()
+    for (const shares of savedShares(inputs)) graph.addExpense(shares)
+    expect([...graph.netByPerson().values()]).toEqual([0, 0])
+    expect(graph.settlements()).toEqual([])
+  })
+
+  it('can put everything under the name of the person importing', () => {
+    const plan = planHousehold(parsed, {}, { ...opts, alwaysMe: true, fallbackPayerProfileId: null })
+    expect(plan.rows).toHaveLength(5)
+    expect(plan.rows.every((r) => r.payerProfileId === 'alex' && !r.assumed)).toBe(true)
+    expect(plan.unmapped).toBe(0)
+  })
+
+  it('falls back to the chosen person when the payer is not matched, and counts what cannot come in', () => {
+    // Sammy is left out, so the beach house has nobody who paid according to the file.
+    const partly = planHousehold(parsed, { 'Alex Reed': 'alex' }, opts)
+    expect(partly.rows.find((r) => r.row.description === 'Beach house')).toMatchObject({ payerProfileId: 'alex', assumed: true })
+    expect(partly.rows.find((r) => r.row.description === 'Bookshelf')).toMatchObject({ payerProfileId: 'alex', assumed: false })
+    // Nobody matched and nobody chosen: nothing can come in, and it is counted rather than lost.
+    const none = planHousehold(parsed, {}, { ...opts, fallbackPayerProfileId: null })
+    expect(none.rows).toEqual([])
+    expect(none.unmapped).toBe(5)
+    expect(none.leftOut).toBe(2)
+  })
+
+  it('reads who paid off the amounts', () => {
+    expect(payerFromExport(parsed.rows[0]!, mapping)).toBe('sam')
+    expect(payerFromExport(parsed.rows[1]!, mapping)).toBe('alex')
+    expect(payerFromExport(parsed.rows[4]!, mapping)).toBeNull()
+    // Nobody matched: no payer, rather than a placeholder.
+    expect(payerFromExport(parsed.rows[0]!, {})).toBeNull()
+  })
+
+  it('says what had to be assumed', () => {
+    const plan = planHousehold(parsed, mapping, opts)
+    const notes = (description: string) => householdNotes(plan.rows.find((r) => r.row.description === description)!, nameOf)
+    expect(notes('Bookshelf')).toEqual([])
+    expect(notes('Food truck')).toEqual(['The file does not say who paid; recorded as paid by Alex'])
+    expect(notes('Kite flying')).toEqual(['Unknown category "Sports gear" — filed as General'])
+  })
+})
+
+describe('bringing an export in shared, with balances', () => {
+  const csv = [
+    'Date,Description,Category,Cost,Currency,Alex Reed,Sammy',
+    '2025-03-18,Beach house,Rent,1000.00,CAD,-500.00,500.00',
+    '2025-04-03,Alex R. paid Sam,Payment,200.00,CAD,200.00,-200.00',
+    '2025-04-29,Settle all balances,General,300.00,CAD,300.00,-300.00',
+  ].join('\n')
+  const parsed = parseExpenseExport(parseCsv(csv))
+  const when = { groupId: 'trip', batchId: 'batch', today: '2026-12-19', now: '2026-12-19T12:00:00.000Z' }
+  const nameOf = (id: string) => ({ alex: 'Alex', sam: 'Sam' })[id]
+
+  it('keeps who paid and who owes what, with settle-ups as payments', () => {
+    const inputs = sharedExpenses(parsed, { 'Alex Reed': 'alex', Sammy: 'sam' }, { ...when, defaultPayerProfileId: 'alex', nameOf })
+    expect(inputs.map((e) => [e.description, e.is_payment, e.category])).toEqual([
+      ['Beach house', false, 'Home rent'],
+      ['Alex paid Sam', true, 'Payment'],
+      ['Settle all balances', true, 'Payment'],
+    ])
+    // Alex owed 500 for the beach house, then paid 200 and settled 300: the books are square, and
+    // neither the payment nor the settle-up counts as spending.
+    const graph = new BalanceGraph()
+    for (const shares of savedShares(inputs)) graph.addExpense(shares)
+    expect([...graph.netByPerson().values()]).toEqual([0, 0])
+    expect(inputs.filter((e) => !e.is_payment).map((e) => e.amountCents)).toEqual([100000])
+  })
+
+  it('leaves no trace of a person who was skipped', () => {
+    const inputs = sharedExpenses(parsed, { 'Alex Reed': 'alex' }, { ...when, defaultPayerProfileId: 'alex', nameOf })
+    expect(inputs).toHaveLength(3)
+    expect(JSON.stringify(inputs)).not.toContain('__skip')
+    expect(inputs.flatMap((e) => e.participants).every((id) => id === 'alex')).toBe(true)
   })
 })
 
