@@ -14,8 +14,11 @@ Built to live at `account.mydietlog.com`.
   due date and a note when a charge is higher than usual.
 - **Accounts** — groups (home, a trip) and friends on one page, each a list that folds away, with
   balances and simplified settle-up. Friends don't need an account.
-- **People** — invite someone to sign in, see who has, and remove someone again. Their expenses
-  and balances are kept.
+- **People** — invite someone to sign in, add someone for expenses only (just a name: no e-mail,
+  no sign-in), see who has signed in, and remove someone again. Their expenses and balances are
+  kept.
+- **Backups** — a copy of everything is made by itself once a week (the two newest are kept), and
+  you can make one, put one back, or keep one as a file at any time.
 - **Dark mode** — light, dark, or follow the device, remembered per browser.
 - **Add expense** — choose how it was paid (Cash, Scotiabank, PC, Costco CIBC, Walmart, Rogers
   card — rename them or add your own), attach a receipt photo, and get suggestions from your
@@ -73,10 +76,11 @@ app itself — see [People: who can sign in](#people-who-can-sign-in).
 > confirmation e-mail. You can turn it off under **Authentication → Providers → Email** if you
 > would rather not have that step for a two-person household.
 
-> **Already set up before the People page and dark mode were added?** Run `supabase/schema.sql`
-> once more. It tightens the access rules (see below) and adds what inviting and removing people
-> need, and leaves everything else as it is. Until then the app says the database needs updating
-> when you try to invite or remove someone.
+> **Already set up before the People page, dark mode and backups were added?** Run
+> `supabase/schema.sql` once more. It tightens the access rules (see below) and adds what inviting
+> and removing people, and backups, need, and leaves everything else as it is. Until then the app
+> says the database needs updating when you try to invite or remove someone, and the Backups
+> screen says the same. Everything else keeps working.
 
 ## People: who can sign in
 
@@ -87,6 +91,10 @@ the Accounts page).
   **Create account** with that address, and set their own password. Nothing is e-mailed: tell them
   yourself. A friend who is already in your list can be invited from their row, and keeps their
   history when they sign in.
+- **Add someone for expenses only.** Press **Add person** at the top of the People page, choose
+  **Expenses only**, and give just a name. No e-mail, no sign-in: they can be chosen when an
+  expense is split and show up in balances like anyone else, and can be invited to sign in later
+  from their row. (**Add a friend** on the Accounts page does the same.)
 - **Remove someone.** They come off the sign-up list and out of every group, and they can no
   longer sign in to see or change anything. **Their expenses and balances stay** — nothing is
   deleted, and they still appear by name on what they paid or owe. You can't remove yourself.
@@ -96,6 +104,29 @@ the Accounts page).
 What removal does *not* do: delete their Supabase login. They can still type their password at the
 sign-in page, but they then land on a screen saying they no longer have access. To delete the
 login itself: Supabase **Authentication → Users**, find the account, **⋯ → Delete user**.
+
+## Backups
+
+Open **Settings → Backups**.
+
+- **Weekly copies, made by themselves.** The first time anyone opens the app after a week has
+  passed since the last copy, a new one is made. The two newest weekly copies are kept and older
+  ones go. A week in which nothing changed is skipped, and no copy is made while nobody opens the
+  app — it is made the next time someone does.
+- **Back up now** makes a copy straight away. The three newest copies made this way, or just
+  before a restore, are kept.
+- **Restore** puts every expense, person, group and setting back the way they were when the copy
+  was made. Before it does, everything as it is *now* is saved as its own copy ("Before
+  restoring"), so a restore can itself be undone. Whoever restores stays signed in.
+- **Save as a file** (the download button on a copy) saves it as a small file on your device;
+  **Restore from a saved file** brings such a file back in.
+
+A copy holds the data, not the receipt photos: those stay where they are, and one deleted since
+the copy was made does not come back.
+
+Copies live in the database, next to the data itself. That protects against mistakes made in the
+app, not against the database being lost — so save a file now and then, and keep it somewhere
+other than this device. In demo mode copies live only in the browser.
 
 ## Appearance
 
@@ -235,13 +266,15 @@ PDF statements, SheetJS for Excel.
 - Sign-up is limited to the e-mail addresses in `acct_allowed_emails` — the list the People page
   manages; anyone else is rejected.
 - Receipt photos are in a private storage bucket with its own access rules, never public.
+- Backups follow the same rules as everything else: only household members can see them, make
+  them, or put one back.
 
 **Layout**
 
 ```
 wrangler.jsonc           how Cloudflare publishes the built site (dist/ as a single-page app)
-supabase/schema.sql      database: tables, access rules, sign-up trigger, acct_bulk_write, receipt bucket
-src/lib                  money, splits, balances, categories, overview maths, import parsers, matching, appearance
+supabase/schema.sql      database: tables, access rules, sign-up trigger, acct_bulk_write, backups, receipt bucket
+src/lib                  money, splits, balances, categories, overview maths, import parsers, matching, backups, appearance
 src/lib/store            data layer: Supabase storage, demo storage, the app store
 src/pages, src/components  the screens
 tests                    unit tests, including schema.sql run in an in-process Postgres
@@ -249,8 +282,8 @@ tests                    unit tests, including schema.sql run in an in-process P
 
 `tests/schema.test.ts` runs the real `schema.sql` in [PGlite](https://pglite.com) (Postgres
 compiled to WebAssembly) and exercises the sign-up trigger, row-level security, inviting and
-removing people, and every kind of write the app makes, so changes to the schema are checked
-without a Supabase project.
+removing people, backups, and every kind of write the app makes, so changes to the schema are
+checked without a Supabase project.
 
 Dark mode lives in one place, `src/index.css`: under `.dark` the same colour names are given dark
 values, so screens carry no dark-mode classes of their own except where something must stay the

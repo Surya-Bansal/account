@@ -58,6 +58,7 @@ export function applyBatch(snapshot: Snapshot, batch: WriteBatch): Snapshot {
   return {
     profiles,
     allowedEmails: allowed.sort((a, b) => a.email.localeCompare(b.email)),
+    backups: snapshot.backups,
     groups: groups(snapshot.groups, batch.groups),
     members: members(
       snapshot.members.filter((m) => !removedMembers.has(`${m.group_id}|${m.profile_id}`) && !leaving.has(m.profile_id)),

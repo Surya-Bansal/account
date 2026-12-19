@@ -210,6 +210,21 @@ create table if not exists public.acct_budgets (
   updated_at     timestamptz not null default now()
 );
 
+-- Full copies of the app's data, for undoing mistakes. Made automatically about once a week
+-- and before every restore; only the newest few of each kind are kept (section 10).
+create table if not exists public.acct_backups (
+  id            uuid primary key default gen_random_uuid(),
+  kind          text not null check (kind in ('auto', 'manual')),
+  label         text,
+  data          jsonb not null,
+  content_hash  text,
+  size_bytes    integer not null default 0,
+  expense_count integer not null default 0,
+  created_by    uuid references public.acct_profiles (id) on delete set null,
+  created_at    timestamptz not null default now()
+);
+alter table public.acct_backups add column if not exists content_hash text;
+
 
 -- ----------------------------------------------------------------------------
 -- 3. Who is a household member, and what they may do
@@ -242,7 +257,7 @@ declare
   tables text[] := array[
     'acct_allowed_emails', 'acct_profiles', 'acct_friendships', 'acct_groups', 'acct_group_members',
     'acct_payment_methods', 'acct_expenses', 'acct_expense_shares', 'acct_activity', 'acct_merchant_rules',
-    'acct_import_batches', 'acct_statement_txns', 'acct_budgets'
+    'acct_import_batches', 'acct_statement_txns', 'acct_budgets', 'acct_backups'
   ];
 begin
   foreach t in array tables loop
@@ -712,3 +727,263 @@ begin
   drop policy if exists acct_receipts_remove on storage.objects;
   create policy acct_receipts_remove on storage.objects for delete to authenticated using (bucket_id = 'acct_receipts' and public.acct_is_member());
 end $$;
+
+
+-- ----------------------------------------------------------------------------
+-- 10. Backups
+--    A backup is one row holding every table's rows as JSON. The app asks for one
+--    automatically the first time it is opened after a week, and makes one itself
+--    before every restore, so a restore can be undone. Only the newest few of each
+--    kind are kept. Receipt photos are not copied: they stay in storage, and an
+--    expense whose photo was deleted since the backup simply shows without one.
+-- ----------------------------------------------------------------------------
+create or replace function public.acct_backup_snapshot()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select jsonb_build_object(
+    'format', 1,
+    'taken_at', now(),
+    'profiles',        (select coalesce(jsonb_agg(to_jsonb(t) order by t.created_at, t.id), '[]'::jsonb) from public.acct_profiles t),
+    'allowed_emails',  (select coalesce(jsonb_agg(to_jsonb(t) order by t.email), '[]'::jsonb) from public.acct_allowed_emails t),
+    'friendships',     (select coalesce(jsonb_agg(to_jsonb(t) order by t.profile_id, t.friend_id), '[]'::jsonb) from public.acct_friendships t),
+    'groups',          (select coalesce(jsonb_agg(to_jsonb(t) order by t.created_at, t.id), '[]'::jsonb) from public.acct_groups t),
+    'members',         (select coalesce(jsonb_agg(to_jsonb(t) order by t.group_id, t.profile_id), '[]'::jsonb) from public.acct_group_members t),
+    'expenses',        (select coalesce(jsonb_agg(to_jsonb(t) order by t.expense_date, t.id), '[]'::jsonb) from public.acct_expenses t),
+    'shares',          (select coalesce(jsonb_agg(to_jsonb(t) order by t.expense_id, t.profile_id), '[]'::jsonb) from public.acct_expense_shares t),
+    'activity',        (select coalesce(jsonb_agg(to_jsonb(t) order by t.created_at, t.id), '[]'::jsonb) from public.acct_activity t),
+    'rules',           (select coalesce(jsonb_agg(to_jsonb(t) order by t.key), '[]'::jsonb) from public.acct_merchant_rules t),
+    'batches',         (select coalesce(jsonb_agg(to_jsonb(t) order by t.created_at, t.id), '[]'::jsonb) from public.acct_import_batches t),
+    'statement_txns',  (select coalesce(jsonb_agg(to_jsonb(t) order by t.fingerprint), '[]'::jsonb) from public.acct_statement_txns t),
+    'payment_methods', (select coalesce(jsonb_agg(to_jsonb(t) order by t.sort_order, t.id), '[]'::jsonb) from public.acct_payment_methods t),
+    'budgets',         (select coalesce(jsonb_agg(to_jsonb(t) order by t.category), '[]'::jsonb) from public.acct_budgets t)
+  );
+$$;
+
+-- Only the two functions below may call it: it reads every table.
+revoke all on function public.acct_backup_snapshot() from anon, authenticated, public;
+
+-- How many of each kind are kept. 'auto' is the weekly copy; 'manual' is what someone asked
+-- for and the copy made before a restore.
+create or replace function public.acct_backup_keep(p_kind text)
+returns integer
+language sql
+immutable
+as $$
+  select case when p_kind = 'auto' then 2 else 3 end;
+$$;
+
+-- The newest few of one kind are kept; the rest are overwritten in effect (deleted).
+create or replace function public.acct_backup_prune(p_kind text)
+returns void
+language sql
+security definer
+set search_path = public
+as $$
+  delete from public.acct_backups b
+  where b.kind = p_kind
+    and b.id not in (
+      select id from public.acct_backups
+      where kind = p_kind
+      order by created_at desc, id
+      limit public.acct_backup_keep(p_kind)
+    );
+$$;
+
+revoke all on function public.acct_backup_keep(text) from anon, authenticated, public;
+revoke all on function public.acct_backup_prune(text) from anon, authenticated, public;
+
+-- Makes a backup now and returns its id. An automatic one is skipped (null) when a backup
+-- was made this week already, or when nothing has changed since the newest one — so the
+-- rolling window keeps older states that differ, not copies of the same thing.
+create or replace function public.acct_backup_create(p_kind text, p_label text default null)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  caller  public.acct_profiles;
+  snap    jsonb;
+  new_id  uuid;
+  digest  text;
+begin
+  if auth.uid() is null then
+    raise exception 'You must be signed in.';
+  end if;
+  select * into caller from public.acct_profiles where user_id = auth.uid() and archived_at is null;
+  if not found then
+    raise exception 'Only household members can make changes.';
+  end if;
+  if p_kind is null or p_kind not in ('auto', 'manual') then
+    raise exception 'Unknown kind of backup.';
+  end if;
+
+  -- One at a time, so two people opening the app the same moment make one backup, not two.
+  perform pg_advisory_xact_lock(hashtext('acct_backups'));
+
+  snap := public.acct_backup_snapshot();
+  -- The activity log is left out of the comparison: making a backup writes to it, which would
+  -- otherwise make every following automatic copy look like a change.
+  digest := md5((snap - 'taken_at' - 'activity')::text);
+  if p_kind = 'auto' then
+    if exists (select 1 from public.acct_backups where created_at > now() - interval '7 days') then
+      return null;
+    end if;
+    if exists (select 1 from public.acct_backups where content_hash = digest) then
+      return null;
+    end if;
+  end if;
+
+  insert into public.acct_backups (id, kind, label, data, content_hash, size_bytes, expense_count, created_by)
+  values (
+    gen_random_uuid(), p_kind, nullif(btrim(coalesce(p_label, '')), ''), snap, digest, octet_length(snap::text),
+    jsonb_array_length(coalesce(snap->'expenses', '[]'::jsonb)), caller.id
+  )
+  returning id into new_id;
+
+  perform public.acct_backup_prune(p_kind);
+
+  if p_kind = 'manual' then
+    insert into public.acct_activity (kind, actor_profile_id, detail)
+    values ('backup_created', caller.id, jsonb_build_object('backup_id', new_id));
+  end if;
+  return new_id;
+end;
+$$;
+
+revoke all on function public.acct_backup_create(text, text) from anon, public;
+grant execute on function public.acct_backup_create(text, text) to authenticated;
+
+-- Puts a backup back in place: the current rows are replaced by the backup's. `p_data` is
+-- the backup's JSON, either from acct_backups or from a saved file. The way things are now
+-- is saved as its own backup first, so nothing is lost by restoring itself.
+create or replace function public.acct_backup_restore(p_data jsonb, p_source text default null)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  caller      public.acct_profiles;
+  caller_mail text;
+  current     jsonb;
+  safety_id   uuid;
+  me_id       uuid;
+  attached_id uuid;
+  key         text;
+begin
+  if auth.uid() is null then
+    raise exception 'You must be signed in.';
+  end if;
+  select * into caller from public.acct_profiles where user_id = auth.uid() and archived_at is null;
+  if not found then
+    raise exception 'Only household members can make changes.';
+  end if;
+  if p_data is null or p_data->>'format' is distinct from '1' then
+    raise exception 'This is not an Accounts backup.';
+  end if;
+  foreach key in array array['profiles', 'allowed_emails', 'friendships', 'groups', 'members', 'expenses', 'shares',
+                               'activity', 'rules', 'batches', 'statement_txns', 'payment_methods', 'budgets']
+  loop
+    if p_data->key is not null and jsonb_typeof(p_data->key) is distinct from 'array' then
+      raise exception 'This is not an Accounts backup.';
+    end if;
+  end loop;
+
+  perform pg_advisory_xact_lock(hashtext('acct_backups'));
+
+  -- The safety copy.
+  current := public.acct_backup_snapshot();
+  insert into public.acct_backups (kind, label, data, content_hash, size_bytes, expense_count)
+  values (
+    'manual', 'Before restoring', current, md5((current - 'taken_at')::text), octet_length(current::text),
+    jsonb_array_length(coalesce(current->'expenses', '[]'::jsonb))
+  )
+  returning id into safety_id;
+  perform public.acct_backup_prune('manual');
+
+  caller_mail := (select email from auth.users where id = auth.uid());
+
+  -- Out with the current rows: children before parents.
+  delete from public.acct_statement_txns;
+  delete from public.acct_expense_shares;
+  delete from public.acct_expenses;
+  delete from public.acct_activity;
+  delete from public.acct_merchant_rules;
+  delete from public.acct_group_members;
+  delete from public.acct_import_batches;
+  delete from public.acct_friendships;
+  delete from public.acct_groups;
+  delete from public.acct_budgets;
+  delete from public.acct_payment_methods;
+  delete from public.acct_allowed_emails;
+  delete from public.acct_profiles;
+
+  -- In with the backup's rows: parents before children. A sign-in that no longer exists (for
+  -- example after moving to a new Supabase project) leaves the person as a friend without one.
+  insert into public.acct_profiles (id, user_id, name, email, avatar_color, avatar_emoji, default_currency, archived_at, created_at)
+  select p.id, case when u.id is null then null else p.user_id end, p.name, p.email, p.avatar_color, p.avatar_emoji,
+         p.default_currency, p.archived_at, p.created_at
+  from jsonb_populate_recordset(null::public.acct_profiles, p_data->'profiles') p
+  left join auth.users u on u.id = p.user_id;
+
+  -- Who added whom, now that every profile is in place.
+  update public.acct_profiles p
+  set created_by = r.created_by
+  from jsonb_populate_recordset(null::public.acct_profiles, p_data->'profiles') r
+  where p.id = r.id and r.created_by is not null and exists (select 1 from public.acct_profiles c where c.id = r.created_by);
+
+  insert into public.acct_groups           select * from jsonb_populate_recordset(null::public.acct_groups, p_data->'groups');
+  insert into public.acct_payment_methods  select * from jsonb_populate_recordset(null::public.acct_payment_methods, p_data->'payment_methods');
+  insert into public.acct_allowed_emails   select * from jsonb_populate_recordset(null::public.acct_allowed_emails, p_data->'allowed_emails');
+  insert into public.acct_budgets          select * from jsonb_populate_recordset(null::public.acct_budgets, p_data->'budgets');
+  insert into public.acct_import_batches   select * from jsonb_populate_recordset(null::public.acct_import_batches, p_data->'batches');
+  insert into public.acct_friendships      select * from jsonb_populate_recordset(null::public.acct_friendships, p_data->'friendships');
+  insert into public.acct_group_members    select * from jsonb_populate_recordset(null::public.acct_group_members, p_data->'members');
+  insert into public.acct_merchant_rules   select * from jsonb_populate_recordset(null::public.acct_merchant_rules, p_data->'rules');
+  insert into public.acct_expenses         select * from jsonb_populate_recordset(null::public.acct_expenses, p_data->'expenses');
+  insert into public.acct_expense_shares   select * from jsonb_populate_recordset(null::public.acct_expense_shares, p_data->'shares');
+  insert into public.acct_statement_txns   select * from jsonb_populate_recordset(null::public.acct_statement_txns, p_data->'statement_txns');
+  insert into public.acct_activity         select * from jsonb_populate_recordset(null::public.acct_activity, p_data->'activity');
+
+  -- Whoever is restoring must still be able to use the app afterwards. If the backup does
+  -- not have their profile (a new project), they take over the person with their e-mail, or
+  -- failing that keep the profile they have now.
+  me_id := caller.id;
+  if not exists (select 1 from public.acct_profiles where id = me_id) then
+    update public.acct_profiles
+    set user_id = auth.uid(), email = caller_mail
+    where id = (
+      select id from public.acct_profiles
+      where lower(email) = lower(caller_mail)
+      order by created_at
+      limit 1
+    )
+    returning id into attached_id;
+    if attached_id is null then
+      insert into public.acct_profiles (id, user_id, name, email, avatar_color, avatar_emoji, default_currency, created_at)
+      values (caller.id, caller.user_id, caller.name, caller.email, caller.avatar_color, caller.avatar_emoji, caller.default_currency, caller.created_at)
+      returning id into me_id;
+    else
+      me_id := attached_id;
+    end if;
+    if not exists (select 1 from public.acct_allowed_emails where lower(email) = lower(caller_mail)) then
+      insert into public.acct_allowed_emails (email, name, avatar_color, avatar_emoji, default_currency)
+      select lower(caller_mail), name, avatar_color, avatar_emoji, default_currency from public.acct_profiles where id = me_id;
+    end if;
+  end if;
+  update public.acct_profiles set archived_at = null where id = me_id;
+
+  update public.acct_backups set created_by = me_id where id = safety_id;
+  insert into public.acct_activity (kind, actor_profile_id, detail)
+  values ('backup_restored', me_id, jsonb_build_object('taken_at', p_data->'taken_at', 'source', p_source));
+  return safety_id;
+end;
+$$;
+
+revoke all on function public.acct_backup_restore(jsonb, text) from anon, public;
+grant execute on function public.acct_backup_restore(jsonb, text) to authenticated;

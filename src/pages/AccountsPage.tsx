@@ -244,8 +244,9 @@ export default function AccountsPage() {
         open={addOpen}
         onClose={() => setAddOpen(false)}
         onAdd={async (name) => {
-          await addFriend(name)
-          toast(`${name.trim()} added as a friend`, 'success')
+          const added = await addFriend(name)
+          if (added) toast(`${added.name} added as a friend`, 'success')
+          return added !== null
         }}
       />
       <SettleUpSheet open={settleOpen} onClose={() => setSettleOpen(false)} />
@@ -273,7 +274,7 @@ function Fold({ id, icon, title, summary, collapsed, onToggle, action, children 
   )
 }
 
-export function AddFriendSheet({ open, onClose, onAdd }: { open: boolean; onClose: () => void; onAdd: (name: string) => Promise<void> }) {
+export function AddFriendSheet({ open, onClose, onAdd }: { open: boolean; onClose: () => void; onAdd: (name: string) => Promise<boolean> }) {
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -281,7 +282,8 @@ export function AddFriendSheet({ open, onClose, onAdd }: { open: boolean; onClos
     if (!name.trim() || busy) return
     setBusy(true)
     try {
-      await onAdd(name)
+      // False when the backend refused it; the reason is already on screen, and the name stays.
+      if (!(await onAdd(name))) return
       setName('')
       onClose()
     } catch {

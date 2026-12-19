@@ -39,6 +39,8 @@ const U_LATE = '10000000-0000-4000-8000-000000000004'
 const U_NEW = '10000000-0000-4000-8000-000000000005'
 const U_SAM = '10000000-0000-4000-8000-000000000006'
 const U_OUTSIDER = '10000000-0000-4000-8000-000000000007'
+const U_FRESH = '10000000-0000-4000-8000-000000000011'
+const U_NEWER = '10000000-0000-4000-8000-000000000012'
 const DEV = '20000000-0000-4000-8000-000000000001'
 const SAM = '20000000-0000-4000-8000-000000000002'
 const HOME = '30000000-0000-4000-8000-000000000001'
@@ -56,7 +58,7 @@ describe('supabase/schema.sql', () => {
   let SURYA = ''
   let SAHI = ''
   const rows = async <T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> => (await db.query<T>(sql, params)).rows
-  const value = async (sql: string, params: unknown[] = []): Promise<unknown> => (await rows<{ v: unknown }>(`select (${sql}) as v`, params))[0]!.v
+  const value = async <T = unknown>(sql: string, params: unknown[] = []): Promise<T> => (await rows<{ v: T }>(`select (${sql}) as v`, params))[0]!.v
   const signIn = async (uid: string | null, role: 'authenticated' | 'anon' = 'authenticated') => {
     await db.exec(`set role ${role}`)
     await db.exec(uid ? `set acct.test.uid = '${uid}'` : `reset acct.test.uid`)
@@ -94,7 +96,7 @@ describe('supabase/schema.sql', () => {
 
   it('creates only acct_ tables and can be run again without errors', async () => {
     const mine = (await rows<{ tablename: string }>("select tablename from pg_tables where schemaname = 'public' order by tablename")).map((r) => r.tablename)
-    expect(mine).toHaveLength(13)
+    expect(mine).toHaveLength(14)
     expect(mine.every((t) => t.startsWith('acct_'))).toBe(true)
     await db.exec(schemaSql)
     await db.exec(schemaSql)
@@ -152,6 +154,8 @@ describe('supabase/schema.sql', () => {
     await expect(rows('select * from acct_expenses')).rejects.toThrow(/permission denied/)
     await expect(bulkWrite({})).rejects.toThrow(/permission denied/)
     await expect(value('public.acct_access_status()')).rejects.toThrow(/permission denied/)
+    await expect(value('public.acct_backup_create($1, $2)', ['manual', null])).rejects.toThrow(/permission denied/)
+    await expect(value('public.acct_backup_snapshot()')).rejects.toThrow(/permission denied/)
     await signOut()
   })
 
@@ -164,6 +168,7 @@ describe('supabase/schema.sql', () => {
     await expect(rows(`insert into acct_groups (id, name) values ('30000000-0000-4000-8000-000000000099', 'Sneaky')`)).rejects.toThrow(/permission denied/)
     await expect(rows(`update acct_profiles set name = 'Sneaky'`)).rejects.toThrow(/permission denied/)
     await expect(rows('delete from acct_groups')).rejects.toThrow(/permission denied/)
+    await expect(rows(`insert into acct_backups (kind, data) values ('manual', '{}')`)).rejects.toThrow(/permission denied/)
     expect(await count('acct_groups')).toBe(0)
     await signOut()
   })
@@ -385,8 +390,11 @@ describe('supabase/schema.sql', () => {
     expect(await rows('select * from acct_profiles')).toEqual([])
     expect(await rows('select * from acct_expenses')).toEqual([])
     expect(await rows('select * from storage.objects')).toEqual([])
+    expect(await rows('select * from acct_backups')).toEqual([])
     expect(await value('public.acct_access_status()')).toBe('none')
     await expect(bulkWrite({ allowed_emails: [{ email: 'intruder@example.com', name: 'Intruder' }] })).rejects.toThrow(/household members/)
+    await expect(value('public.acct_backup_create($1, $2)', ['auto', null])).rejects.toThrow(/household members/)
+    await expect(value('public.acct_backup_restore($1::jsonb, null)', ['{"format":1}'])).rejects.toThrow(/household members/)
     await expect(value('public.acct_claim_profile($1, $2, $3)', ['Intruder', '#ef4444', null])).rejects.toThrow(/sign-up list/)
     await signOut()
   })
@@ -491,6 +499,122 @@ describe('supabase/schema.sql', () => {
       { name: 'Sahi', profile_id: SAHI, owed: 30 },
       { name: 'Surya (edited)', profile_id: SURYA, owed: 30 },
     ])
+    await signOut()
+  })
+
+  it('makes a backup on request, and only one a week by itself', async () => {
+    await signIn(U_SURYA)
+    const first = await value<string>('public.acct_backup_create($1, $2)', ['manual', 'Before the big import'])
+    expect(first).toMatch(/^[0-9a-f-]{36}$/)
+    expect(await rows('select kind, label, expense_count from acct_backups')).toEqual([{ kind: 'manual', label: 'Before the big import', expense_count: 1 }])
+    expect(await rows('select kind from acct_activity order by created_at desc limit 1')).toEqual([{ kind: 'backup_created' }])
+    // Not again in the same week…
+    expect(await value('public.acct_backup_create($1, $2)', ['auto', null])).toBeNull()
+    // …and not when a week has passed but nothing has changed since the newest one.
+    await signOut()
+    await db.exec("update acct_backups set created_at = now() - interval '30 days'")
+    await signIn(U_SURYA)
+    expect(await value('public.acct_backup_create($1, $2)', ['auto', null])).toBeNull()
+    expect(await count('acct_backups')).toBe(1)
+    await signOut()
+  })
+
+  it('keeps only the newest two weekly backups', async () => {
+    const made: string[] = []
+    for (const n of [1, 2, 3]) {
+      await signIn(U_SURYA)
+      // Something changed since the last copy, or the weekly one would be skipped.
+      await bulkWrite({
+        profiles: [{ id: `20000000-0000-4000-8000-00000000010${n}`, name: `Roll ${n}`, email: null, avatar_color: '#10b981', avatar_emoji: null, default_currency: 'CAD', archived_at: null, created_at: '2026-12-01T12:00:00Z' }],
+      })
+      await signOut()
+      // A week must have passed since every copy, and the older ones must stay older.
+      await db.exec("update acct_backups set created_at = created_at - interval '30 days'")
+      await signIn(U_SURYA)
+      made.push(await value<string>('public.acct_backup_create($1, $2)', ['auto', null]))
+      await signOut()
+    }
+    expect(made.every((id) => /^[0-9a-f-]{36}$/.test(id))).toBe(true)
+    expect(await rows('select kind, count(*)::int as n from acct_backups group by kind order by kind')).toEqual([
+      { kind: 'auto', n: 2 },
+      { kind: 'manual', n: 1 },
+    ])
+    // The oldest weekly copy is the one that went.
+    const kept = await rows<{ id: string }>("select id from acct_backups where kind = 'auto' order by created_at desc")
+    expect(kept.map((k) => k.id)).toEqual([made[2], made[1]])
+  })
+
+  it('puts a backup back exactly, after saving how things are', async () => {
+    await signIn(U_SURYA)
+    const good = await value<string>('public.acct_backup_create($1, $2)', ['manual', null])
+    const takenAt = (await rows<{ taken_at: string }>('select data->>\'taken_at\' as taken_at from acct_backups where id = $1', [good]))[0]!.taken_at
+
+    // Since then: an expense was added, and a group appeared.
+    const LATER = '40000000-0000-4000-8000-000000000002'
+    await bulkWrite({
+      groups: [{ id: '30000000-0000-4000-8000-000000000002', name: 'Trip', description: null, kind: 'trip', emoji: null, color: null, archived_at: null, created_at: '2026-12-17T12:00:00Z' }],
+      expenses_insert: [{ id: LATER, group_id: null, description: 'Movie', notes: null, amount: 30, currency: 'CAD', category: 'Movies', expense_date: '2026-12-17', payer_profile_id: SURYA, is_payment: false, split_method: 'equal', source: 'manual', import_batch_id: null, payment_method_id: null, receipt_path: null, created_at: '2026-12-17T12:00:00Z', updated_at: '2026-12-17T12:00:00Z' }],
+      shares_insert: [{ expense_id: LATER, profile_id: SURYA, paid: 30, owed: 30 }],
+    })
+    expect(await count('acct_expenses')).toBe(2)
+    expect(await count('acct_groups')).toBe(2)
+
+    const safety = await value<string>('public.acct_backup_restore((select data from acct_backups where id = $1::uuid), null)', [good])
+    expect(await count('acct_expenses')).toBe(1)
+    expect(await count('acct_groups')).toBe(1)
+    expect(await rows('select kind, label from acct_backups where id = $1', [safety])).toEqual([{ kind: 'manual', label: 'Before restoring' }])
+    // What was there just before is what the safety copy holds.
+    expect(await rows<{ n: number }>('select jsonb_array_length(data->\'expenses\') as n from acct_backups where id = $1', [safety])).toEqual([{ n: 2 }])
+    expect(await rows('select kind, detail->>\'taken_at\' as taken_at from acct_activity where kind = \'backup_restored\'')).toEqual([{ kind: 'backup_restored', taken_at: takenAt }])
+
+    // So the restore itself can be undone.
+    await value('public.acct_backup_restore((select data from acct_backups where id = $1::uuid), null)', [safety])
+    expect(await count('acct_expenses')).toBe(2)
+    expect(await count('acct_groups')).toBe(2)
+    await signOut()
+  })
+
+  it('refuses anything that is not an Accounts backup, and changes nothing', async () => {
+    await signIn(U_SURYA)
+    const before = await count('acct_backups')
+    for (const bad of ['{}', JSON.stringify({ format: 9 }), JSON.stringify({ format: 1, expenses: {} }), JSON.stringify({ format: 1, profiles: 'x' })]) {
+      await expect(value('public.acct_backup_restore($1::jsonb, null)', [bad])).rejects.toThrow(/not an Accounts backup/)
+    }
+    // Rows that do not fit the tables are refused whole: the restore is one transaction.
+    await expect(value('public.acct_backup_restore($1::jsonb, null)', [JSON.stringify({ format: 1, expenses: [{ id: 'nope', description: 'x' }] })])).rejects.toThrow()
+    expect(await count('acct_backups')).toBe(before)
+    expect(await count('acct_expenses')).toBe(2)
+    // Surya, Sahi, Dev, Latecomer, New Person, Sam and the three added above.
+    expect(await count('acct_profiles')).toBe(9)
+    await signOut()
+  })
+
+  it('keeps whoever is restoring signed in, even into a project the backup does not know', async () => {
+    await signIn(U_SURYA)
+    const old = await value<string>('public.acct_backup_create($1, $2)', ['manual', null])
+    await signOut()
+
+    // The same e-mail, as an account that had to claim a fresh profile (new ids, as after moving projects).
+    await addOutsider(U_FRESH, 'surya@example.com')
+    await signIn(U_FRESH)
+    const fresh = await value<string>('public.acct_claim_profile($1, $2, $3)', ['Surya', '#3b82f6', null])
+    expect(fresh).not.toBe(SURYA)
+    await value('public.acct_backup_restore((select data from acct_backups where id = $1::uuid), null)', [old])
+    // Their sign-in now opens the restored profile, and the fresh one is gone.
+    expect(await value('public.acct_is_member()')).toBe(true)
+    expect(await rows('select id from acct_profiles where user_id = $1', [U_FRESH])).toEqual([{ id: SURYA }])
+    expect(await rows('select id from acct_profiles where id = $1', [fresh])).toEqual([])
+
+    // Someone who joined after the backup keeps their own profile and invitation.
+    await bulkWrite({ allowed_emails: [{ email: 'newer@example.com', name: 'Newer', avatar_color: '#ef4444', avatar_emoji: null, default_currency: 'CAD' }] })
+    await signOut()
+    await signUp(U_NEWER, 'newer@example.com')
+    await signIn(U_NEWER)
+    const mine = (await rows<{ id: string }>('select id from acct_profiles where user_id = $1', [U_NEWER]))[0]!.id
+    await value('public.acct_backup_restore((select data from acct_backups where id = $1::uuid), null)', [old])
+    expect(await value('public.acct_is_member()')).toBe(true)
+    expect(await rows('select id, name from acct_profiles where user_id = $1', [U_NEWER])).toEqual([{ id: mine, name: 'Newer' }])
+    expect(await rows("select email from acct_allowed_emails where email = 'newer@example.com'")).toEqual([{ email: 'newer@example.com' }])
     await signOut()
   })
 })

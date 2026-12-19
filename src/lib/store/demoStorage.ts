@@ -1,14 +1,25 @@
-import type { Activity, Friendship } from '../types'
+import type { Activity, BackupInfo, BackupKind, Friendship } from '../types'
 import { EMPTY_SNAPSHOT, type AccessStatus, type AuthResult, type AuthUser, type Snapshot, type Storage, type WriteBatch } from './types'
 import { applyBatch } from './applyBatch'
 import { DEMO_SAHI, DEMO_SURYA, DEMO_DEV, buildDemoAllowedEmails, buildDemoBudgets, buildDemoExpenses, buildDemoGroups, buildDemoMembers, buildDemoPaymentMethods, buildDemoProfiles, buildDemoRules } from './demoSeed'
 import { newId } from '../id'
+import { makeActivity } from '../activity'
+import { BACKUP_EVERY_MS, fromBackupData, sameContents, toBackupData, type BackupData } from '../backup'
 import { clearReceipts, getReceipt, putReceipt, removeReceipt } from './idbReceipts'
 
 // Bumped whenever the saved shape changes, so an older browser's sample data is replaced instead of crashing.
-const STORAGE_KEY = 'accounts.demo.v3'
+const STORAGE_KEY = 'accounts.demo.v4'
+/** Saved copies are kept apart from the data, so resetting the sample data need not touch them. */
+const BACKUPS_KEY = 'accounts.demo.backups'
 const RECEIPT_PREFIX = 'demo:'
 const DEMO_USER: AuthUser = { id: 'demo-user', email: 'surya@example.com' }
+/** How many of each kind are kept, as in the database. */
+const KEEP: Record<BackupKind, number> = { auto: 2, manual: 3 }
+
+interface DemoBackup {
+  info: BackupInfo
+  data: BackupData
+}
 
 /**
  * Demo mode: used when no Supabase project is configured. Everything lives in this browser's
@@ -20,23 +31,32 @@ export class DemoStorage implements Storage {
   private listeners = new Set<() => void>()
   /** Object URLs already handed out, so a receipt is not decoded again for every render. */
   private urls = new Map<string, string>()
+  /** Saved copies, newest first. */
+  private backups: DemoBackup[]
 
-  constructor(seed: Snapshot) {
+  constructor(seed: Snapshot, backups: DemoBackup[] = []) {
     this.state = seed
+    this.backups = backups
   }
 
   static create(): DemoStorage {
     let snapshot: Snapshot | null = null
+    let backups: DemoBackup[] = []
     try {
       const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null
       if (raw) {
         const parsed = JSON.parse(raw) as Snapshot
-        if (Array.isArray(parsed.profiles) && Array.isArray(parsed.expenses) && Array.isArray(parsed.paymentMethods) && Array.isArray(parsed.budgets) && Array.isArray(parsed.allowedEmails)) snapshot = parsed
+        if (Array.isArray(parsed.profiles) && Array.isArray(parsed.expenses) && Array.isArray(parsed.paymentMethods) && Array.isArray(parsed.budgets) && Array.isArray(parsed.allowedEmails) && Array.isArray(parsed.backups)) snapshot = parsed
       }
+      const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(BACKUPS_KEY) : null
+      const parsedBackups = saved ? (JSON.parse(saved) as DemoBackup[]) : []
+      if (Array.isArray(parsedBackups) && parsedBackups.every((b) => b?.info && Array.isArray(b.data?.expenses))) backups = parsedBackups
     } catch {
       snapshot = null
     }
-    return new DemoStorage(snapshot ?? demoSnapshot())
+    const storage = new DemoStorage(snapshot ?? demoSnapshot(), backups)
+    storage.listBackups()
+    return storage
   }
 
   async getSession(): Promise<AuthUser | null> {
@@ -111,6 +131,76 @@ export class DemoStorage implements Storage {
     if (path.startsWith(RECEIPT_PREFIX)) await removeReceipt(path)
   }
 
+  async loadBackups(): Promise<BackupInfo[]> {
+    return this.state.backups
+  }
+
+  async createBackup(kind: BackupKind, label?: string): Promise<BackupInfo | null> {
+    if (kind === 'auto') {
+      const newest = this.backups[this.backups.length - 1]
+      // The same two reasons to skip as in the database.
+      if (newest && Date.now() - Date.parse(newest.info.created_at) < BACKUP_EVERY_MS) return null
+      if (newest && sameContents(toBackupData(this.state), newest.data)) return null
+    }
+    const info = this.copy(kind, kind === 'manual' ? (label ?? null) : null)
+    if (kind === 'manual') this.state = applyBatch(this.state, { activity: [makeActivity({ kind: 'backup_created', actor: DEMO_SURYA, detail: { backup_id: info.id } })] })
+    persist(this.state)
+    return info
+  }
+
+  async restoreBackup(id: string): Promise<void> {
+    const found = this.backups.find((b) => b.info.id === id)
+    if (!found) throw new Error('That copy is no longer there. Close this screen and open it again to see the current list.')
+    await this.restoreContents(found.data)
+  }
+
+  async backupContents(id: string): Promise<BackupData> {
+    const found = this.backups.find((b) => b.info.id === id)
+    if (!found) throw new Error('That copy is no longer there. Close this screen and open it again to see the current list.')
+    return found.data
+  }
+
+  async restoreContents(data: BackupData): Promise<void> {
+    // How things are now is saved first, so the restore can be undone — as with the real database.
+    this.copy('manual', 'Before restoring')
+    this.state = applyBatch(
+      { ...EMPTY_SNAPSHOT, ...fromBackupData(data), backups: this.state.backups },
+      { activity: [makeActivity({ kind: 'backup_restored', actor: DEMO_SURYA, detail: { taken_at: data.taken_at, source: 'stored' } })] },
+    )
+    persist(this.state)
+  }
+
+  /** Keeps the data, the saved copies and what the app shows saying the same thing. */
+  private listBackups(): void {
+    // Copies are stored in the order they were made, newest last.
+    this.state = { ...this.state, backups: [...this.backups].reverse().map((b) => b.info) }
+    try {
+      localStorage.setItem(BACKUPS_KEY, JSON.stringify(this.backups))
+    } catch {
+      // Storage full or blocked: the copies last as long as the page is open.
+    }
+  }
+
+  /** Saves a copy of everything as it is now, keeps only the newest few of its kind, and returns its entry in the list. */
+  private copy(kind: BackupKind, label: string | null): BackupInfo {
+    const data = toBackupData(this.state)
+    const info: BackupInfo = {
+      id: newId(),
+      kind,
+      label,
+      created_at: data.taken_at,
+      created_by: DEMO_SURYA,
+      size_bytes: new Blob([JSON.stringify(data)]).size,
+      expense_count: data.expenses.length,
+    }
+    this.backups.push({ info, data })
+    const ofKind = this.backups.filter((b) => b.info.kind === kind)
+    const stale = new Set(ofKind.slice(0, Math.max(0, ofKind.length - KEEP[kind])).map((b) => b.info.id))
+    this.backups = this.backups.filter((b) => !stale.has(b.info.id))
+    this.listBackups()
+    return info
+  }
+
   subscribe(onChange: () => void): () => void {
     this.listeners.add(onChange)
     return () => {
@@ -118,9 +208,10 @@ export class DemoStorage implements Storage {
     }
   }
 
-  /** Forget everything and start over from the sample data. */
+  /** Forget everything and start over from the sample data. Saved copies are left alone. */
   reset(): void {
     this.state = demoSnapshot()
+    this.listBackups()
     persist(this.state)
     for (const path of this.urls.keys()) this.dropUrl(path)
     void clearReceipts()
@@ -149,6 +240,7 @@ function count(s: Snapshot): Record<string, number> {
     statementTxns: s.statementTxns.length,
     paymentMethods: s.paymentMethods.length,
     budgets: s.budgets.length,
+    backups: s.backups.length,
   }
 }
 

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { ActivityKind, AllowedEmail, Budget, Expense, ExpenseShare, Group, GroupMember, ImportBatch, MerchantRule, PaymentKind, PaymentMethod, Profile, StatementTxn } from '../types'
+import type { ActivityKind, AllowedEmail, BackupInfo, BackupKind, Budget, Expense, ExpenseShare, Group, GroupMember, ImportBatch, MerchantRule, PaymentKind, PaymentMethod, Profile, StatementTxn } from '../types'
 import { buildShares, validateSplit, type SplitInput } from '../split'
 import { describeExpenseChanges, makeActivity } from '../activity'
 import { PAYMENT_CATEGORY } from '../categories'
@@ -8,6 +8,7 @@ import { newId, nowISO } from '../id'
 import { todayISO } from '../dates'
 import { indexShares } from '../derive'
 import { emailKey, emailProblem } from '../people'
+import { backupFileName, isBackupDue, parseBackupFile, saveFile } from '../backup'
 import { DemoStorage } from './demoStorage'
 import { createStorage } from './index'
 import { applyBatch } from './applyBatch'
@@ -89,7 +90,7 @@ interface AppStoreValue {
   archiveGroup: (id: string) => Promise<void>
   addMembers: (groupId: string, profileIds: string[]) => Promise<void>
   removeMember: (groupId: string, profileId: string) => Promise<void>
-  addFriend: (name: string, email?: string | null) => Promise<Profile>
+  addFriend: (name: string, email?: string | null) => Promise<Profile | null>
   /**
    * Puts someone on the sign-up list: a friend from the list, or a new person. Throws for bad
    * input; returns null when the backend refused the change (already reported).
@@ -124,6 +125,18 @@ interface AppStoreValue {
   /** A link the browser can show a stored receipt at (null when there is nothing there). */
   receiptUrl: (path: string) => Promise<string | null>
   detachReceipt: (expenseId: string) => Promise<void>
+  /** Saved copies of everything, newest first. */
+  backups: BackupInfo[]
+  /** No copy was made in the last week, so one is waiting to be made. */
+  backupDue: boolean
+  /** Copies everything now. A weekly copy comes back as null when there is no need for one. */
+  createBackup: (kind?: BackupKind) => Promise<BackupInfo | null>
+  /** Puts a saved copy back. How things are at that moment is saved as its own copy first. */
+  restoreBackup: (id: string) => Promise<void>
+  /** Saves a copy as a file in the downloads folder. */
+  downloadBackup: (id: string) => Promise<void>
+  /** Replaces everything with what a saved file holds. Throws, with a plain message, for any other file. */
+  restoreFromFile: (text: string) => Promise<void>
   resetDemo: () => void
   toasts: Toast[]
   toast: (message: string, kind?: ToastKind) => void
@@ -396,13 +409,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   )
 
   const addFriend = useCallback(
-    async (name: string, email: string | null = null) => {
+    async (name: string, email: string | null = null): Promise<Profile | null> => {
       if (!me) throw new Error('Sign in first.')
       const now = nowISO()
       const existing = data.profiles.find((p) => !p.archived_at && p.name.toLowerCase() === name.trim().toLowerCase())
       if (existing) {
         if (!data.friendships.some((f) => f.profile_id === me.id && f.friend_id === existing.id)) {
-          await commit({ friendships: [{ profile_id: me.id, friend_id: existing.id, created_at: now }] })
+          const linked = await commit({ friendships: [{ profile_id: me.id, friend_id: existing.id, created_at: now }] })
+          if (!linked) return null
         }
         return existing
       }
@@ -418,12 +432,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         archived_at: null,
         created_at: now,
       }
-      await commit({
+      // null when the backend refused it; the reason is already on screen.
+      const saved = await commit({
         profiles: [profile],
         friendships: [{ profile_id: me.id, friend_id: profile.id, created_at: now }],
         activity: [makeActivity({ kind: 'friend_added', actor: me.id, target: profile.id, detail: { name: profile.name }, at: now })],
       })
-      return profile
+      return saved ? profile : null
     },
     [me, data.profiles, data.friendships, commit],
   )
@@ -745,6 +760,59 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [demo, refresh])
 
+  const loadBackups = useCallback(async () => {
+    const list = await storage.loadBackups()
+    setData((d) => ({ ...d, backups: list }))
+  }, [storage])
+
+  const createBackup = useCallback(
+    async (kind: BackupKind = 'manual'): Promise<BackupInfo | null> => {
+      const made = await storage.createBackup(kind)
+      if (made) await loadBackups()
+      return made
+    },
+    [storage, loadBackups],
+  )
+
+  const restoreBackup = useCallback(
+    async (id: string) => {
+      await storage.restoreBackup(id)
+      await refresh()
+    },
+    [storage, refresh],
+  )
+
+  const restoreFromFile = useCallback(
+    async (text: string) => {
+      await storage.restoreContents(parseBackupFile(text))
+      await refresh()
+    },
+    [storage, refresh],
+  )
+
+  const downloadBackup = useCallback(
+    async (id: string) => {
+      const contents = await storage.backupContents(id)
+      const name = backupFileName(contents.taken_at || data.backups.find((b) => b.id === id)?.created_at || nowISO())
+      saveFile(new Blob([JSON.stringify(contents, null, 2)], { type: 'application/json' }), name)
+    },
+    [storage, data.backups],
+  )
+
+  const backupDue = isBackupDue(data.backups)
+
+  // The weekly copy: asked for once a session per person, the first time the app is opened after
+  // a week without one. Quiet when it can't be done — the Backups screen shows how old the newest is.
+  const weeklyCopyAsked = useRef<string | null>(null)
+  useEffect(() => {
+    if (!me || status !== 'ready' || !backupDue || weeklyCopyAsked.current === me.id) return
+    weeklyCopyAsked.current = me.id
+    void storage
+      .createBackup('auto')
+      .then((made) => (made ? loadBackups() : undefined))
+      .catch(() => undefined)
+  }, [storage, me, status, backupDue, loadBackups])
+
   const value: AppStoreValue = {
     mode: storage.mode,
     status,
@@ -786,6 +854,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     deleteBudget,
     receiptUrl,
     detachReceipt,
+    backups: data.backups,
+    backupDue,
+    createBackup,
+    restoreBackup,
+    downloadBackup,
+    restoreFromFile,
     resetDemo,
     toasts,
     toast,

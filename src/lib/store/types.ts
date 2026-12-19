@@ -1,6 +1,8 @@
 import type {
   Activity,
   AllowedEmail,
+  BackupInfo,
+  BackupKind,
   Budget,
   Expense,
   ExpenseShare,
@@ -15,6 +17,7 @@ import type {
   SplitMethod,
   StatementTxn,
 } from '../types'
+import type { BackupData } from '../backup'
 
 /** Everything the app needs to render, loaded in one go. */
 export interface Snapshot {
@@ -32,6 +35,8 @@ export interface Snapshot {
   statementTxns: StatementTxn[]
   paymentMethods: PaymentMethod[]
   budgets: Budget[]
+  /** Saved copies of everything, newest first. */
+  backups: BackupInfo[]
 }
 
 export const EMPTY_SNAPSHOT: Snapshot = {
@@ -48,6 +53,7 @@ export const EMPTY_SNAPSHOT: Snapshot = {
   statementTxns: [],
   paymentMethods: [],
   budgets: [],
+  backups: [],
 }
 
 /**
@@ -117,6 +123,19 @@ export interface Storage {
   /** A URL the browser can display the receipt at. Short-lived for cloud storage. */
   receiptUrl(path: string): Promise<string | null>
   deleteReceipt(path: string): Promise<void>
+  /** The saved copies of everything, newest first. */
+  loadBackups(): Promise<BackupInfo[]>
+  /**
+   * Copies everything now. A weekly one ('auto') is skipped — null — when a copy was made this
+   * week already, or when nothing changed since the newest one.
+   */
+  createBackup(kind: BackupKind, label?: string): Promise<BackupInfo | null>
+  /** Puts a saved copy back in place. How things are at that moment is saved as its own copy first. */
+  restoreBackup(id: string): Promise<void>
+  /** Everything a saved copy holds, for saving as a file. */
+  backupContents(id: string): Promise<BackupData>
+  /** Replaces everything with what a saved file holds. The current state is saved first, as with a stored copy. */
+  restoreContents(data: BackupData): Promise<void>
   /** Called when another device changed something. */
   subscribe(onChange: () => void): () => void
 }

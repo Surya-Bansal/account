@@ -39,6 +39,20 @@ export interface AllowedEmail {
   default_currency: string
 }
 
+export type BackupKind = 'auto' | 'manual'
+
+/** One saved copy of everything, as listed in the app (the rows themselves are not loaded with it). */
+export interface BackupInfo {
+  id: string
+  /** 'auto' is the weekly copy; 'manual' is one someone asked for, or the one made before a restore. */
+  kind: BackupKind
+  label: string | null
+  created_at: string
+  created_by: string | null
+  size_bytes: number
+  expense_count: number
+}
+
 export type ActivityKind =
   | 'expense_added'
   | 'expense_edited'
@@ -57,6 +71,8 @@ export type ActivityKind =
   | 'person_uninvited'
   | 'person_removed'
   | 'person_restored'
+  | 'backup_created'
+  | 'backup_restored'
 
 export interface Profile {
   id: string

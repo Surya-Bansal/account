@@ -8,7 +8,7 @@ export const STATUS_LABEL: Record<PersonStatus, string> = {
   you: 'This is you',
   member: 'Can sign in',
   invited: 'Invited · waiting for them to sign up',
-  friend: 'Friend · no sign-in',
+  friend: 'Expenses only · no e-mail, no sign-in',
   removed: 'Removed',
 }
 

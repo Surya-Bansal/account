@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { ArchiveRestore, ChevronRight, MailCheck, Send, ShieldCheck, UserPlus, Users } from 'lucide-react'
+import { ArchiveRestore, ChevronRight, MailCheck, Send, ShieldCheck, UserPlus, Users, Wallet } from 'lucide-react'
 import { useApp } from '../lib/store/AppStore'
 import type { Profile } from '../lib/types'
 import { counterpartBalances } from '../lib/scopes'
@@ -10,15 +10,16 @@ import { STATUS_LABEL, emailKey, peopleRows, type PersonRow, type PersonStatus }
 import { Avatar } from '../components/Avatar'
 import { Pill } from '../components/Money'
 import { Button, Card, EmptyState, Field, PageHeader, Sheet, inputClass } from '../components/ui'
-
 const STATUS_TONE: Record<PersonStatus, 'blue' | 'green' | 'amber' | 'gray'> = { you: 'blue', member: 'green', invited: 'amber', friend: 'gray', removed: 'gray' }
 
 /**
- * Who is in the household and who may sign in. Inviting puts an e-mail on the sign-up list; removing
- * takes someone off it and out of every group, while everything they paid or owe is kept.
+ * Who is in the household and who may sign in. Someone can be added for expenses only — a name,
+ * no e-mail, no sign-in — or invited, which puts an e-mail on the sign-up list. Removing takes
+ * someone off it and out of every group, while everything they paid or owe is kept.
  */
 export default function PeoplePage() {
-  const { data, me, sharesOf, toast, restorePerson } = useApp()
+  const { data, me, sharesOf, toast, restorePerson, addFriend } = useApp()
+  const [addOpen, setAddOpen] = useState(false)
   const [inviteOpen, setInviteOpen] = useState(false)
   const [inviting, setInviting] = useState<Profile | null>(null)
   const [openKey, setOpenKey] = useState<string | null>(null)
@@ -35,8 +36,9 @@ export default function PeoplePage() {
   }
   const subline = (row: PersonRow): string => {
     const id = row.profile?.id
-    if (id && id !== me.id) return [row.email, balanceText(id)].filter(Boolean).join(' · ')
-    return row.email ?? (row.status === 'friend' ? 'No e-mail yet' : '')
+    const parts = [row.email, id && id !== me.id ? balanceText(id) : null].filter(Boolean)
+    if (parts.length > 0) return parts.join(' · ')
+    return row.status === 'friend' ? 'No e-mail, no sign-in' : ''
   }
   const openInvite = (friend: Profile | null) => {
     setInviting(friend)
@@ -49,8 +51,8 @@ export default function PeoplePage() {
         title="People"
         subtitle="Who is in the household, and who can sign in"
         actions={
-          <Button size="sm" aria-label="Invite someone" onClick={() => openInvite(null)}>
-            <UserPlus size={16} /> <span className="hidden sm:inline">Invite someone</span>
+          <Button size="sm" aria-label="Add a person" onClick={() => setAddOpen(true)}>
+            <UserPlus size={16} /> <span className="hidden sm:inline">Add person</span>
           </Button>
         }
       />
@@ -61,8 +63,8 @@ export default function PeoplePage() {
         </span>
         <div className="min-w-0 text-sm leading-6">
           <p>
-            <span className="font-semibold">Invite</span> someone and they can create a sign-in with their e-mail. <span className="font-semibold">Remove</span> someone and they can no longer sign in or see this household’s expenses —
-            nothing they paid or owe is deleted.
+            <span className="font-semibold">Add</span> someone for expenses only — just a name, no e-mail and no sign-in — or <span className="font-semibold">invite</span> them to sign in.{' '}
+            <span className="font-semibold">Remove</span> someone and they can no longer sign in or see this household’s expenses; nothing they paid or owe is deleted.
           </p>
         </div>
       </Card>
@@ -72,7 +74,7 @@ export default function PeoplePage() {
           {people.length} {people.length === 1 ? 'person' : 'people'}
         </h2>
         {people.length === 0 ? (
-          <EmptyState icon={<Users size={28} />} title="Just you so far" text="Invite your partner, family or a roommate to keep the household’s accounts together." action={<Button onClick={() => openInvite(null)}><UserPlus size={16} /> Invite someone</Button>} />
+          <EmptyState icon={<Users size={28} />} title="Just you so far" text="Add your partner, family or a roommate to keep the household’s accounts together." action={<Button onClick={() => setAddOpen(true)}><UserPlus size={16} /> Add a person</Button>} />
         ) : (
           <ul className="divide-y divide-line/70 overflow-hidden rounded-2xl bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
             {people.map((row) => (
@@ -82,7 +84,7 @@ export default function PeoplePage() {
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-2">
                       <span className="truncate text-[17px] font-semibold">{row.name}</span>
-                      <Pill tone={STATUS_TONE[row.status]}>{row.status === 'you' ? 'You' : row.status === 'member' ? 'Signs in' : row.status === 'invited' ? 'Invited' : 'Friend'}</Pill>
+                      <Pill tone={STATUS_TONE[row.status]}>{row.status === 'you' ? 'You' : row.status === 'member' ? 'Signs in' : row.status === 'invited' ? 'Invited' : 'Expenses only'}</Pill>
                     </span>
                     {subline(row) && <span className="mt-0.5 block truncate text-xs text-ink-soft">{subline(row)}</span>}
                   </span>
@@ -123,6 +125,19 @@ export default function PeoplePage() {
         </section>
       )}
 
+      <AddPersonSheet
+        open={addOpen}
+        onClose={() => setAddOpen(false)}
+        onInvite={() => {
+          setAddOpen(false)
+          openInvite(null)
+        }}
+        onAdd={async (name) => {
+          const added = await addFriend(name)
+          if (added) toast(`${added.name} added for expenses only`, 'success')
+          return added !== null
+        }}
+      />
       <InviteSheet open={inviteOpen} onClose={() => setInviteOpen(false)} friend={inviting} />
       {openKey && (
         <PersonSheet
@@ -289,6 +304,74 @@ function PersonSheet({ personKey, onClose, onInvite }: { personKey: string; onCl
         )}
       </div>
     </Sheet>
+  )
+}
+
+/**
+ * Adding someone starts with one question: can they sign in, or are they only here for expenses?
+ * The first opens the invitation; the second needs nothing but a name.
+ */
+function AddPersonSheet({ open, onClose, onInvite, onAdd }: { open: boolean; onClose: () => void; onInvite: () => void; onAdd: (name: string) => Promise<boolean> }) {
+  const [nameOnly, setNameOnly] = useState(false)
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (open) {
+      setNameOnly(false)
+      setName('')
+    }
+  }, [open])
+
+  const submit = async () => {
+    if (!name.trim() || busy) return
+    setBusy(true)
+    try {
+      // False when the backend refused it; the reason is already on screen, and the name stays.
+      if (!(await onAdd(name))) return
+      setName('')
+      onClose()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title={nameOnly ? 'Expenses only' : 'Add a person'}
+      footer={
+        nameOnly ? (
+          <Button full size="lg" disabled={busy || !name.trim()} onClick={() => void submit()}>
+            {busy ? 'Adding…' : 'Add'}
+          </Button>
+        ) : undefined
+      }
+    >
+      {nameOnly ? (
+        <Field label="Name" hint="They appear in expenses and groups like anyone else, but have no sign-in and need no e-mail. You can invite them later.">
+          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void submit()} className={inputClass} placeholder="e.g. Sam" maxLength={40} />
+        </Field>
+      ) : (
+        <div className="space-y-3">
+          <Choice icon={<MailCheck size={22} />} title="Can sign in" text="They get their own sign-in with their e-mail, and see everything you see." onClick={onInvite} />
+          <Choice icon={<Wallet size={22} />} title="Expenses only" text="Just a name — no e-mail, no sign-in. For anyone you share expenses with: a roommate, a child, a guest." onClick={() => setNameOnly(true)} />
+        </div>
+      )}
+    </Sheet>
+  )
+}
+
+function Choice({ icon, title, text, onClick }: { icon: ReactNode; title: string; text: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="flex w-full cursor-pointer items-start gap-4 rounded-2xl bg-gray-50 p-4 text-left transition-colors hover:bg-gray-100">
+      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-surface text-brand-ink shadow-sm">{icon}</span>
+      <span className="min-w-0">
+        <span className="block font-semibold">{title}</span>
+        <span className="mt-0.5 block text-sm leading-6 text-ink-soft">{text}</span>
+      </span>
+    </button>
   )
 }
 

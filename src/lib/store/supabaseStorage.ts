@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import type { Activity, AllowedEmail, Budget, Expense, ExpenseShare, Friendship, Group, GroupMember, ImportBatch, MerchantRule, PaymentMethod, Profile, StatementTxn } from '../types'
+import type { Activity, AllowedEmail, BackupInfo, BackupKind, Budget, Expense, ExpenseShare, Friendship, Group, GroupMember, ImportBatch, MerchantRule, PaymentMethod, Profile, StatementTxn } from '../types'
+import type { BackupData } from '../backup'
 import { type AccessStatus, type AuthResult, type AuthUser, type Snapshot, type Storage, type WriteBatch } from './types'
 import { newId } from '../id'
 
@@ -14,6 +15,8 @@ const RECEIPT_BUCKET = 'acct_receipts'
 /** Signed receipt links last an hour; they are reused until ten minutes before that. */
 const RECEIPT_URL_SECONDS = 3600
 const RECEIPT_URL_REUSE_MS = 50 * 60 * 1000
+/** What the list of backups needs; the rows themselves stay in the database until they are wanted. */
+const BACKUP_COLUMNS = 'id, kind, label, created_at, created_by, size_bytes, expense_count'
 
 function fail(message: string): never {
   throw new Error(message)
@@ -99,6 +102,8 @@ export class SupabaseStorage implements Storage {
     const rows = expenseRows as ExpenseRow[]
     const expenses: Expense[] = rows.map(({ shares: _shares, ...e }) => ({ ...e, currency: e.currency.trim() }))
     const shares: ExpenseShare[] = rows.flatMap((e) => e.shares ?? [])
+    // The backups are asked for separately, so that a database from before they existed still opens.
+    const backups = await this.client.from('acct_backups').select(BACKUP_COLUMNS).order('created_at', { ascending: false })
     return {
       profiles: profiles as Profile[],
       allowedEmails: allowedEmails as AllowedEmail[],
@@ -113,7 +118,40 @@ export class SupabaseStorage implements Storage {
       statementTxns: txns as StatementTxn[],
       paymentMethods: paymentMethods as PaymentMethod[],
       budgets: budgets as Budget[],
+      backups: (backups.data ?? []) as unknown as BackupInfo[],
     }
+  }
+
+  async loadBackups(): Promise<BackupInfo[]> {
+    const { data, error } = await this.client.from('acct_backups').select(BACKUP_COLUMNS).order('created_at', { ascending: false })
+    if (error) fail(friendlyBackupError(error.message))
+    return (data ?? []) as unknown as BackupInfo[]
+  }
+
+  async createBackup(kind: BackupKind, label?: string): Promise<BackupInfo | null> {
+    const { data, error } = await this.client.rpc('acct_backup_create', { p_kind: kind, p_label: label ?? null })
+    if (error) fail(friendlyBackupError(error.message))
+    // null: skipped, because a copy was made this week or nothing changed since the newest one.
+    if (!data) return null
+    return (await this.loadBackups()).find((b) => b.id === String(data)) ?? null
+  }
+
+  async restoreBackup(id: string): Promise<void> {
+    const { data, error } = await this.client.from('acct_backups').select('data').eq('id', id).single()
+    if (error) fail('That copy is no longer there. Close this screen and open it again to see the current list.')
+    await this.restoreContents((data as { data: BackupData }).data, 'stored')
+  }
+
+  async backupContents(id: string): Promise<BackupData> {
+    const { data, error } = await this.client.from('acct_backups').select('data').eq('id', id).single()
+    if (error) fail('That copy is no longer there. Close this screen and open it again to see the current list.')
+    return (data as { data: BackupData }).data
+  }
+
+  /** `source` is only noted in the activity feed: whether a stored copy or a saved file was used. */
+  async restoreContents(contents: BackupData, source: 'stored' | 'file' = 'file'): Promise<void> {
+    const { error } = await this.client.rpc('acct_backup_restore', { p_data: contents, p_source: source })
+    if (error) fail(friendlyBackupError(error.message))
   }
 
   async write(batch: WriteBatch): Promise<Record<string, number>> {
@@ -211,6 +249,15 @@ function friendlyWriteError(message: string): string {
   if (/JWT|token|sign(ed)? in/i.test(message)) return 'Your session has expired. Please sign in again.'
   if (/household members/i.test(message)) return 'This account is not part of the household, so it can’t make changes.'
   return `Could not save: ${message}`
+}
+
+function friendlyBackupError(message: string): string {
+  if (/PGRST202|Could not find the (function|table)|relation .* does not exist|PGRST205/i.test(message)) {
+    return 'The database needs updating for backups. Run supabase/schema.sql in the Supabase SQL editor, reload this page, then try again.'
+  }
+  if (/not an Accounts backup/i.test(message)) return 'That file is not an Accounts backup.'
+  if (/JWT|token|sign(ed)? in/i.test(message)) return 'Your session has expired. Please sign in again.'
+  return `The backup could not be used: ${message}`
 }
 
 function friendlyReceiptError(message: string): string {

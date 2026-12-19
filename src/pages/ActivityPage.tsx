@@ -5,6 +5,7 @@ import { useApp } from '../lib/store/AppStore'
 import type { Activity } from '../lib/types'
 import { formatMoney, toCents } from '../lib/money'
 import { dayKey, formatDate, relativeTime } from '../lib/dates'
+import { backupWhen } from '../lib/backup'
 import { Avatar } from '../components/Avatar'
 import { Pill } from '../components/Money'
 import { EmptyState, PageHeader } from '../components/ui'
@@ -203,7 +204,7 @@ function ActivityRow({ activity: a }: { activity: Activity }) {
     case 'person_restored': {
       // The person's own profile is preferred, so a later rename reads right; the name as it was
       // covers someone whose profile is gone.
-      const who = bold(profileById(a.target_profile_id)?.name ?? str(d.name) ?? 'someone')
+      const who = bold((profileById(a.target_profile_id)?.name ?? str(d.name)) || 'someone')
       text =
         a.kind === 'person_invited' ? (
           <>
@@ -222,6 +223,22 @@ function ActivityRow({ activity: a }: { activity: Activity }) {
             {bold(actor?.name ?? 'Someone')} added {who} back
           </>
         )
+      break
+    }
+    case 'backup_created':
+      text = (
+        <>
+          {bold(actor?.name ?? 'Someone')} saved a backup
+        </>
+      )
+      break
+    case 'backup_restored': {
+      const when = typeof d.taken_at === 'string' ? backupWhen(d.taken_at) : 'an unknown date'
+      text = (
+        <>
+          {bold(actor?.name ?? 'Someone')} put the backup from {bold(when)} back
+        </>
+      )
       break
     }
     case 'import_completed':
