@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import type { WriteBatch } from '../src/lib/store/types'
 
 /**
  * Runs supabase/schema.sql in a real (in-process) Postgres and drives it the way the app does:
@@ -96,7 +97,7 @@ describe('supabase/schema.sql', () => {
 
   it('creates only acct_ tables and can be run again without errors', async () => {
     const mine = (await rows<{ tablename: string }>("select tablename from pg_tables where schemaname = 'public' order by tablename")).map((r) => r.tablename)
-    expect(mine).toHaveLength(14)
+    expect(mine).toHaveLength(15)
     expect(mine.every((t) => t.startsWith('acct_'))).toBe(true)
     await db.exec(schemaSql)
     await db.exec(schemaSql)
@@ -152,6 +153,7 @@ describe('supabase/schema.sql', () => {
   it('lets the public anon key read and change nothing', async () => {
     await signIn(null, 'anon')
     await expect(rows('select * from acct_expenses')).rejects.toThrow(/permission denied/)
+    await expect(rows('select * from acct_categories')).rejects.toThrow(/permission denied/)
     await expect(bulkWrite({})).rejects.toThrow(/permission denied/)
     await expect(value('public.acct_access_status()')).rejects.toThrow(/permission denied/)
     await expect(value('public.acct_backup_create($1, $2)', ['manual', null])).rejects.toThrow(/permission denied/)
@@ -169,6 +171,7 @@ describe('supabase/schema.sql', () => {
     await expect(rows(`update acct_profiles set name = 'Sneaky'`)).rejects.toThrow(/permission denied/)
     await expect(rows('delete from acct_groups')).rejects.toThrow(/permission denied/)
     await expect(rows(`insert into acct_backups (kind, data) values ('manual', '{}')`)).rejects.toThrow(/permission denied/)
+    await expect(rows(`insert into acct_categories (name) values ('Sneaky')`)).rejects.toThrow(/permission denied/)
     expect(await count('acct_groups')).toBe(0)
     await signOut()
   })
@@ -229,6 +232,11 @@ describe('supabase/schema.sql', () => {
         { category: 'Groceries', monthly_amount: 600, updated_at: '2026-12-16T12:00:00Z' },
         { category: 'Dining out', monthly_amount: 250, updated_at: '2026-12-16T12:00:00Z' },
       ],
+      // A category of the household's own, and one of the app's that it has removed.
+      categories: [
+        { name: 'Coffee', color: '#ea580c', icon: 'Utensils', archived_at: null, created_at: '2026-12-16T12:00:00Z' },
+        { name: 'Pet food', color: null, icon: null, archived_at: '2026-12-16T12:00:00Z', created_at: '2026-12-16T12:00:00Z' },
+      ],
     })
     expect(result.rows[0]!.acct_bulk_write).toEqual({
       profiles: 2,
@@ -249,6 +257,7 @@ describe('supabase/schema.sql', () => {
       payment_methods_delete: 0,
       budgets: 2,
       budgets_delete: 0,
+      categories: 2,
       allowed_emails: 0,
       allowed_emails_delete: 0,
       people_remove: 0,
@@ -283,6 +292,10 @@ describe('supabase/schema.sql', () => {
     expect(await rows('select category, monthly_amount::float8 as amount from acct_budgets order by category')).toEqual([
       { category: 'Dining out', amount: 250 },
       { category: 'Groceries', amount: 600 },
+    ])
+    expect(await rows('select name, color, icon, archived_at is not null as removed, created_by = $1 as mine from acct_categories order by name', [SURYA])).toEqual([
+      { name: 'Coffee', color: '#ea580c', icon: 'Utensils', removed: false, mine: true },
+      { name: 'Pet food', color: null, icon: null, removed: true, mine: true },
     ])
   })
 
@@ -502,6 +515,77 @@ describe('supabase/schema.sql', () => {
     await signOut()
   })
 
+  it('answers with a count for every kind of change, even when nothing was sent', async () => {
+    await signIn(U_SURYA)
+    // The app compares this list with what it sent: a script from before a kind of change existed
+    // leaves that key out of the answer, and the app then knows the change was quietly ignored.
+    const everyKind: Record<keyof WriteBatch, true> = {
+      profiles: true,
+      groups: true,
+      members: true,
+      members_delete: true,
+      friendships: true,
+      expenses_insert: true,
+      expenses_update: true,
+      shares_delete: true,
+      shares_insert: true,
+      activity: true,
+      batches: true,
+      statement_txns: true,
+      rules: true,
+      rules_delete: true,
+      payment_methods: true,
+      payment_methods_delete: true,
+      budgets: true,
+      budgets_delete: true,
+      categories: true,
+      allowed_emails: true,
+      allowed_emails_delete: true,
+      people_remove: true,
+      people_restore: true,
+    }
+    const answer = (await bulkWrite({})).rows[0]!.acct_bulk_write
+    expect(Object.keys(answer).sort()).toEqual(Object.keys(everyKind).sort())
+    expect(Object.values(answer).every((n) => n === 0)).toBe(true)
+    await signOut()
+  })
+
+  it('lets a member add, remove and bring back a category, and nobody else', async () => {
+    await signIn(U_OUTSIDER)
+    await expect(bulkWrite({ categories: [{ name: 'Sneaky', color: null, icon: null, archived_at: null }] })).rejects.toThrow(/household members/)
+    await signOut()
+
+    await signIn(U_SURYA)
+    // "Coffee" was added in an earlier test. Removing it is the same row with the date set…
+    await bulkWrite({ categories: [{ name: 'Coffee', color: '#ea580c', icon: 'Utensils', archived_at: '2026-12-18T13:00:00Z' }] })
+    expect(await rows('select archived_at is not null as removed from acct_categories where name = $1', ['Coffee'])).toEqual([{ removed: true }])
+    // …and bringing it back is that row with the date cleared. Its look can change at the same time.
+    await bulkWrite({ categories: [{ name: 'Coffee', color: '#f97316', icon: 'Flame', archived_at: null }] })
+    expect(await rows('select color, icon, archived_at from acct_categories where name = $1', ['Coffee'])).toEqual([{ color: '#f97316', icon: 'Flame', archived_at: null }])
+    // One of the app's own works the same way, and "Pet food" (removed earlier) comes back too.
+    await bulkWrite({
+      categories: [
+        { name: 'Yard', color: null, icon: null, archived_at: '2026-12-18T13:00:00Z' },
+        { name: 'Pet food', color: null, icon: null, archived_at: null },
+      ],
+    })
+    expect(await rows('select name, archived_at is not null as removed from acct_categories order by name')).toEqual([
+      { name: 'Coffee', removed: false },
+      { name: 'Pet food', removed: false },
+      { name: 'Yard', removed: true },
+    ])
+
+    // What does not fit the table is refused whole, so nothing is left half-changed…
+    await expect(bulkWrite({ categories: [{ name: 'Tea', color: 'red', icon: null, archived_at: null }] })).rejects.toThrow(/check constraint/)
+    await expect(bulkWrite({ categories: [{ name: 'T'.repeat(41), color: null, icon: null, archived_at: null }] })).rejects.toThrow(/check constraint/)
+    await expect(bulkWrite({ categories: [{ name: 'Tea', color: null, icon: 'not an icon', archived_at: null }] })).rejects.toThrow(/check constraint/)
+    // …and a name with nothing in it is passed over.
+    const blank = await bulkWrite({ categories: [{ name: '   ', color: null, icon: null, archived_at: null }] })
+    expect(blank.rows[0]!.acct_bulk_write).toMatchObject({ categories: 0 })
+    expect(await rows('select name from acct_categories order by name')).toEqual([{ name: 'Coffee' }, { name: 'Pet food' }, { name: 'Yard' }])
+    await signOut()
+  })
+
   it('makes a backup on request, and only one a week by itself', async () => {
     await signIn(U_SURYA)
     const first = await value<string>('public.acct_backup_create($1, $2)', ['manual', 'Before the big import'])
@@ -549,12 +633,15 @@ describe('supabase/schema.sql', () => {
     const good = await value<string>('public.acct_backup_create($1, $2)', ['manual', null])
     const takenAt = (await rows<{ taken_at: string }>('select data->>\'taken_at\' as taken_at from acct_backups where id = $1', [good]))[0]!.taken_at
 
-    // Since then: an expense was added, and a group appeared.
+    const categoriesBefore = await rows('select name, archived_at is not null as removed from acct_categories order by name')
+
+    // Since then: an expense was added, a group appeared, and a category was removed.
     const LATER = '40000000-0000-4000-8000-000000000002'
     await bulkWrite({
       groups: [{ id: '30000000-0000-4000-8000-000000000002', name: 'Trip', description: null, kind: 'trip', emoji: null, color: null, archived_at: null, created_at: '2026-12-17T12:00:00Z' }],
       expenses_insert: [{ id: LATER, group_id: null, description: 'Movie', notes: null, amount: 30, currency: 'CAD', category: 'Movies', expense_date: '2026-12-17', payer_profile_id: SURYA, is_payment: false, split_method: 'equal', source: 'manual', import_batch_id: null, payment_method_id: null, receipt_path: null, created_at: '2026-12-17T12:00:00Z', updated_at: '2026-12-17T12:00:00Z' }],
       shares_insert: [{ expense_id: LATER, profile_id: SURYA, paid: 30, owed: 30 }],
+      categories: [{ name: 'Coffee', color: '#f97316', icon: 'Flame', archived_at: '2026-12-18T14:00:00Z' }],
     })
     expect(await count('acct_expenses')).toBe(2)
     expect(await count('acct_groups')).toBe(2)
@@ -562,6 +649,7 @@ describe('supabase/schema.sql', () => {
     const safety = await value<string>('public.acct_backup_restore((select data from acct_backups where id = $1::uuid), null)', [good])
     expect(await count('acct_expenses')).toBe(1)
     expect(await count('acct_groups')).toBe(1)
+    expect(await rows('select name, archived_at is not null as removed from acct_categories order by name')).toEqual(categoriesBefore)
     expect(await rows('select kind, label from acct_backups where id = $1', [safety])).toEqual([{ kind: 'manual', label: 'Before restoring' }])
     // What was there just before is what the safety copy holds.
     expect(await rows<{ n: number }>('select jsonb_array_length(data->\'expenses\') as n from acct_backups where id = $1', [safety])).toEqual([{ n: 2 }])
@@ -571,13 +659,14 @@ describe('supabase/schema.sql', () => {
     await value('public.acct_backup_restore((select data from acct_backups where id = $1::uuid), null)', [safety])
     expect(await count('acct_expenses')).toBe(2)
     expect(await count('acct_groups')).toBe(2)
+    expect(await rows('select archived_at is not null as removed from acct_categories where name = $1', ['Coffee'])).toEqual([{ removed: true }])
     await signOut()
   })
 
   it('refuses anything that is not an Accounts backup, and changes nothing', async () => {
     await signIn(U_SURYA)
     const before = await count('acct_backups')
-    for (const bad of ['{}', JSON.stringify({ format: 9 }), JSON.stringify({ format: 1, expenses: {} }), JSON.stringify({ format: 1, profiles: 'x' })]) {
+    for (const bad of ['{}', JSON.stringify({ format: 9 }), JSON.stringify({ format: 1, expenses: {} }), JSON.stringify({ format: 1, profiles: 'x' }), JSON.stringify({ format: 1, categories: 'x' })]) {
       await expect(value('public.acct_backup_restore($1::jsonb, null)', [bad])).rejects.toThrow(/not an Accounts backup/)
     }
     // Rows that do not fit the tables are refused whole: the restore is one transaction.
@@ -615,6 +704,16 @@ describe('supabase/schema.sql', () => {
     expect(await value('public.acct_is_member()')).toBe(true)
     expect(await rows('select id, name from acct_profiles where user_id = $1', [U_NEWER])).toEqual([{ id: mine, name: 'Newer' }])
     expect(await rows("select email from acct_allowed_emails where email = 'newer@example.com'")).toEqual([{ email: 'newer@example.com' }])
+    await signOut()
+  })
+
+  it('restores a copy from before categories could be changed', async () => {
+    await signIn(U_SURYA)
+    const id = await value<string>('public.acct_backup_create($1, $2)', ['manual', null])
+    // Copies made by older versions of the app have no list of categories at all.
+    await value(`public.acct_backup_restore((select (data - 'categories')::jsonb from acct_backups where id = $1::uuid), null)`, [id])
+    expect(await rows('select name from acct_categories')).toEqual([])
+    expect(await count('acct_expenses')).toBe(2)
     await signOut()
   })
 })

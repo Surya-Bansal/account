@@ -6,7 +6,7 @@ import type { Profile } from '../lib/types'
 import { groupExpenses, liveProfiles } from '../lib/derive'
 import { simplifiedBalance } from '../lib/scopes'
 import { toCents, formatMoney, formatMoneyCompact } from '../lib/money'
-import { categoryDef, isCategory } from '../lib/categories'
+import { categoryDef, isKnownCategory } from '../lib/categories'
 import { groupByMonth, monthKey, monthLabel } from '../lib/dates'
 import { Avatar } from '../components/Avatar'
 import { CategoryIcon } from '../components/CategoryIcon'
@@ -216,7 +216,8 @@ function Stats({ expenses, currency }: { expenses: ReturnType<typeof groupExpens
   const total = spend.reduce((s, e) => s + toCents(e.amount), 0)
   const byCategory = new Map<string, number>()
   for (const e of spend) {
-    const key = isCategory(e.category) ? e.category : 'General'
+    // A category the household has removed still counts: the money was spent under it.
+    const key = isKnownCategory(e.category) ? e.category : 'General'
     byCategory.set(key, (byCategory.get(key) ?? 0) + toCents(e.amount))
   }
   const categories = [...byCategory.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8)

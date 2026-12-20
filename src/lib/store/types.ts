@@ -4,6 +4,7 @@ import type {
   BackupInfo,
   BackupKind,
   Budget,
+  Category,
   Expense,
   ExpenseShare,
   ExpenseSource,
@@ -35,6 +36,8 @@ export interface Snapshot {
   statementTxns: StatementTxn[]
   paymentMethods: PaymentMethod[]
   budgets: Budget[]
+  /** Categories the household added, and built-in ones it removed. */
+  categories: Category[]
   /** Saved copies of everything, newest first. */
   backups: BackupInfo[]
 }
@@ -53,6 +56,7 @@ export const EMPTY_SNAPSHOT: Snapshot = {
   statementTxns: [],
   paymentMethods: [],
   budgets: [],
+  categories: [],
   backups: [],
 }
 
@@ -82,6 +86,8 @@ export interface WriteBatch {
   /** Monthly limits per category, replaced by category. */
   budgets?: Budget[]
   budgets_delete?: string[]
+  /** Categories added, removed (archived_at set) or brought back (archived_at null), replaced by name. */
+  categories?: Category[]
   /** Invitations to sign in, replaced by e-mail. */
   allowed_emails?: AllowedEmail[]
   /** E-mail addresses whose invitation is withdrawn. */

@@ -1,4 +1,4 @@
-import type { Activity, AllowedEmail, Budget, Expense, Friendship, Group, GroupMember, ImportBatch, MerchantRule, PaymentMethod, Profile } from '../types'
+import type { Activity, AllowedEmail, Budget, Category, Expense, Friendship, Group, GroupMember, ImportBatch, MerchantRule, PaymentMethod, Profile } from '../types'
 import type { Snapshot, WriteBatch } from './types'
 import { nowISO } from '../id'
 
@@ -26,6 +26,7 @@ export function applyBatch(snapshot: Snapshot, batch: WriteBatch): Snapshot {
   const rules = byKey<MerchantRule>((r) => r.key.toUpperCase())
   const paymentMethods = byKey<PaymentMethod>((m) => m.id)
   const budgets = byKey<Budget>((b) => b.category)
+  const categories = byKey<Category>((c) => c.name)
   const allowedEmails = byKey<AllowedEmail>((a) => a.email)
 
   const removedMembers = new Set((batch.members_delete ?? []).map((m) => `${m.group_id}|${m.profile_id}`))
@@ -87,5 +88,6 @@ export function applyBatch(snapshot: Snapshot, batch: WriteBatch): Snapshot {
     ],
     paymentMethods: paymentMethods(snapshot.paymentMethods.filter((m) => !removedMethods.has(m.id)), batch.payment_methods).sort((a, b) => a.sort_order - b.sort_order),
     budgets: budgets(snapshot.budgets.filter((b) => !removedBudgets.has(b.category)), batch.budgets).sort((a, b) => a.category.localeCompare(b.category)),
+    categories: categories(snapshot.categories, batch.categories).sort((a, b) => a.name.localeCompare(b.name)),
   }
 }

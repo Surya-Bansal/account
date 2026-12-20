@@ -4,7 +4,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useApp } from '../lib/store/AppStore'
 import type { SplitMethod } from '../lib/types'
 import { computeOwed, SPLIT_METHOD_LABELS, validateSplit, type PayerShare } from '../lib/split'
-import { CATEGORY_SECTIONS, categoryDef, frequentCategories, PICKABLE_CATEGORIES } from '../lib/categories'
+import { CATEGORY_SECTIONS, categoryDef, frequentCategories, isCategory, pickableCategories } from '../lib/categories'
 import { formatMoney, parseMoneyInput } from '../lib/money'
 import { todayISO } from '../lib/dates'
 import { lastEntryFor, suggestEntries, type Suggestion } from '../lib/suggest'
@@ -63,9 +63,9 @@ export default function AddExpensePage() {
           ? lastGroup
           : (groups.find((g) => g.kind === 'home')?.id ?? groups[0]?.id ?? null)))
     const with_: With = group ? { kind: 'group', id: group } : { kind: 'friends', ids: presetFriend ? [presetFriend] : [] }
-    const groupMembers = group ? data.members.filter((m) => m.group_id === group).map((m) => m.profile_id) : []
     const myId = me?.id ?? ''
-    const participants = editing ? editShares.map((s) => s.profile_id) : group ? groupMembers : [myId, ...(with_.kind === 'friends' ? with_.ids : [])]
+    // A new expense is yours alone: it is shared only when other people are picked for it.
+    const participants = editing ? editShares.map((s) => s.profile_id) : [myId, ...(with_.kind === 'friends' ? with_.ids : [])]
     const amountCents = editing ? Math.round(editing.amount * 100) : 0
     const method: SplitMethod = editing?.split_method ?? 'equal'
     const values: Record<string, string> = {}
@@ -145,7 +145,8 @@ export default function AddExpensePage() {
     setDescription(text)
     const last = lastEntryFor(text, history)
     if (!last) return
-    if (!touched.current.category && last.category !== category) setCategory(last.category)
+    // A category the household has removed is not brought back by an earlier expense.
+    if (!touched.current.category && isCategory(last.category) && last.category !== category) setCategory(last.category)
     if (!touched.current.amount && (amount === '' || amount === autoAmount.current)) {
       autoAmount.current = String(last.amount)
       setAmount(autoAmount.current)
@@ -155,7 +156,7 @@ export default function AddExpensePage() {
 
   const pickSuggestion = (s: Suggestion) => {
     setDescription(s.description)
-    if (!touched.current.category) setCategory(s.category)
+    if (!touched.current.category && isCategory(s.category)) setCategory(s.category)
     if (!touched.current.amount && (amount === '' || amount === autoAmount.current)) {
       autoAmount.current = (s.amountCents / 100).toFixed(2)
       setAmount(autoAmount.current)
@@ -236,9 +237,9 @@ export default function AddExpensePage() {
     }
     localStorage.setItem(LAST_GROUP_KEY, value)
     setWith({ kind: 'group', id: value })
-    const members = data.members.filter((m) => m.group_id === value).map((m) => m.profile_id)
-    setParticipants(members.length ? members : [me.id])
-    setPayerId(members.includes(me.id) ? me.id : (members[0] ?? me.id))
+    // Changing the group does not by itself share the expense with the group.
+    setParticipants([me.id])
+    setPayerId(me.id)
     resetSplitInputs()
   }
 
@@ -434,7 +435,15 @@ export default function AddExpensePage() {
           className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl bg-surface p-4 text-left shadow-[0_1px_2px_rgba(16,24,40,0.06)] hover:bg-gray-50"
         >
           <span className="text-[15px] text-gray-800">
-            Paid by <span className="font-semibold">{payerName}</span> and split <span className="font-semibold">{SPLIT_METHOD_LABELS[method]}</span>
+            {participants.length === 1 ? (
+              <>
+                Paid by <span className="font-semibold">{payerName}</span> · not split
+              </>
+            ) : (
+              <>
+                Paid by <span className="font-semibold">{payerName}</span> and split <span className="font-semibold">{SPLIT_METHOD_LABELS[method]}</span>
+              </>
+            )}
           </span>
           <ChevronDown size={18} className="shrink-0 text-gray-400" />
         </button>
@@ -552,11 +561,14 @@ export default function AddExpensePage() {
             <CategorySection
               key={s.id}
               title={s.title}
-              ids={PICKABLE_CATEGORIES.filter((c) => c.section === s.id).map((c) => c.id)}
+              ids={pickableCategories().filter((c) => c.section === s.id).map((c) => c.id)}
               value={category}
               onPick={(c) => { touched.current.category = true; setCategory(c); setCategoryOpen(false) }}
             />
           ))}
+          <Link to="/settings?section=categories" onClick={() => setCategoryOpen(false)} className="flex items-center justify-center gap-1.5 text-sm font-semibold text-brand-ink hover:underline">
+            <Plus size={15} /> Add or remove categories
+          </Link>
         </div>
       </Sheet>
 
@@ -745,6 +757,10 @@ function SplitSheet(p: SplitSheetProps) {
             )
           })}
         </ul>
+
+        {p.participants.length === 1 && p.candidates.length > 1 && (
+          <p className="-mt-2 text-xs leading-5 text-ink-soft">Tick someone to split this expense with them. Until then it is yours alone.</p>
+        )}
 
         <div className="flex items-center justify-between gap-3 text-sm">
           <span className="text-ink-soft">{p.method === 'percent' ? 'Percent total' : 'Owed total'}</span>

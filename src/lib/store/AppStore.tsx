@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { ActivityKind, AllowedEmail, BackupInfo, BackupKind, Budget, Expense, ExpenseShare, Group, GroupMember, ImportBatch, MerchantRule, PaymentKind, PaymentMethod, Profile, StatementTxn } from '../types'
+import type { ActivityKind, AllowedEmail, BackupInfo, BackupKind, Budget, Category, Expense, ExpenseShare, Group, GroupMember, ImportBatch, MerchantRule, PaymentKind, PaymentMethod, Profile, StatementTxn } from '../types'
 import { buildShares, validateSplit, type SplitInput } from '../split'
 import { describeExpenseChanges, makeActivity } from '../activity'
-import { PAYMENT_CATEGORY } from '../categories'
+import { ALWAYS_THERE, PAYMENT_CATEGORY, builtInName, categoryNameProblem, isCategory, setHouseholdCategories, type CategoryIconName } from '../categories'
 import { fromCents } from '../money'
 import { newId, nowISO } from '../id'
 import { todayISO } from '../dates'
@@ -50,6 +50,14 @@ export interface PaymentMethodInput {
   label: string
   kind: PaymentKind
   color: string
+}
+
+/** A category of the household's own. `keep` is the name of the one being edited, which may stay as it is. */
+export interface CategoryInput {
+  name: string
+  color: string
+  icon: CategoryIconName
+  keep?: string
 }
 
 /** Asking someone to sign in. With `profileId` it is a friend who is already in the list. */
@@ -118,6 +126,14 @@ interface AppStoreValue {
   /** Hides a way of paying from the pick list. Expenses that used it keep their record. */
   archivePaymentMethod: (id: string) => Promise<void>
   restorePaymentMethod: (id: string) => Promise<void>
+  /**
+   * Adds a category, or brings a removed one back under this name. Throws, with a plain message, for a
+   * name that cannot be used. Resolves to false when the database refused the change.
+   */
+  saveCategory: (input: CategoryInput) => Promise<boolean>
+  /** Takes a category out of the picker. Expenses keep it; its monthly budget goes with it. */
+  removeCategory: (name: string) => Promise<boolean>
+  restoreCategory: (name: string) => Promise<boolean>
   /** Monthly limits per category. */
   budgets: Budget[]
   saveBudget: (category: string, monthlyAmount: number) => Promise<void>
@@ -199,6 +215,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const writesInFlight = useRef(0)
   /** The signed-in user as refresh() sees it, whatever render it was created in. */
   const userRef = useRef<AuthUser | null>(null)
+  // The category lookups every screen uses answer for this household: which categories it added
+  // and which it removed. Kept in step with the data on every render, before any screen reads them.
+  setHouseholdCategories(data.categories)
   const updateUser = useCallback((next: AuthUser | null) => {
     userRef.current = next
     setUser(next)
@@ -732,6 +751,55 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [data.paymentMethods, commit],
   )
 
+  const saveCategory = useCallback(
+    async (input: CategoryInput) => {
+      const problem = categoryNameProblem(input.name, input.keep)
+      if (problem) throw new Error(problem)
+      // One of the app's own categories keeps the spelling, colour and icon the app gives it.
+      const builtIn = !!builtInName(input.name)
+      const name = builtIn ? (builtInName(input.name) ?? input.name) : input.name.trim()
+      const existing = data.categories.find((c) => c.name === name)
+      const now = nowISO()
+      const row: Category = {
+        name,
+        color: builtIn ? null : input.color,
+        icon: builtIn ? null : input.icon,
+        archived_at: null,
+        created_by: existing?.created_by ?? me?.id ?? null,
+        created_at: existing?.created_at ?? now,
+      }
+      return commit({ categories: [row] })
+    },
+    [me, data.categories, commit],
+  )
+
+  const removeCategory = useCallback(
+    async (name: string): Promise<boolean> => {
+      // General is where unknown categories land, so it has to stay.
+      if (name === ALWAYS_THERE || !isCategory(name)) return true
+      const existing = data.categories.find((c) => c.name === name)
+      const now = nowISO()
+      const row: Category = {
+        name,
+        color: existing?.color ?? null,
+        icon: existing?.icon ?? null,
+        archived_at: now,
+        created_by: existing?.created_by ?? me?.id ?? null,
+        created_at: existing?.created_at ?? now,
+      }
+      return commit({ categories: [row], budgets_delete: data.budgets.some((b) => b.category === name) ? [name] : [] })
+    },
+    [me, data.categories, data.budgets, commit],
+  )
+
+  const restoreCategory = useCallback(
+    async (name: string): Promise<boolean> => {
+      const existing = data.categories.find((c) => c.name === name)
+      return existing ? commit({ categories: [{ ...existing, archived_at: null }] }) : true
+    },
+    [data.categories, commit],
+  )
+
   const saveBudget = useCallback(
     async (category: string, monthlyAmount: number) => {
       if (!Number.isFinite(monthlyAmount) || monthlyAmount <= 0) throw new Error('Enter a monthly amount greater than zero.')
@@ -849,6 +917,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     savePaymentMethod,
     archivePaymentMethod,
     restorePaymentMethod,
+    saveCategory,
+    removeCategory,
+    restoreCategory,
     budgets: data.budgets,
     saveBudget,
     deleteBudget,

@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Calendar, Pencil, Trash2 } from 'lucide-react'
 import { useApp } from '../lib/store/AppStore'
 import { pairwiseBalance } from '../lib/scopes'
-import { categoryDef, isCategory } from '../lib/categories'
+import { categoryDef, isKnownCategory } from '../lib/categories'
 import { formatMoney, toCents } from '../lib/money'
 import { formatDate, relativeTime } from '../lib/dates'
 import { Avatar } from '../components/Avatar'
@@ -63,7 +63,7 @@ export default function ExpenseDetailPage() {
           <div className="shrink-0 text-2xl font-bold tabular-nums">{formatMoney(amount, currency)}</div>
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          {!expense.is_payment && isCategory(expense.category) && <Pill tone="gray">{categoryDef(expense.category).label}</Pill>}
+          {!expense.is_payment && isKnownCategory(expense.category) && <Pill tone="gray">{categoryDef(expense.category).label}</Pill>}
           <Pill tone="gray">
             <Calendar size={13} /> {formatDate(expense.expense_date, 'long')}
           </Pill>

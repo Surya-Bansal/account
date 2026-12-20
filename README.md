@@ -20,9 +20,12 @@ Built to live at `account.mydietlog.com`.
 - **Backups** — a copy of everything is made by itself once a week (the two newest are kept), and
   you can make one, put one back, or keep one as a file at any time.
 - **Dark mode** — light, dark, or follow the device, remembered per browser.
+- **Categories** — the ones the app comes with, plus your own with a colour and an icon. Remove
+  the ones you never use and add them back later; expenses keep the category they were given.
 - **Add expense** — choose how it was paid (Cash, Scotiabank, PC, Costco CIBC, Walmart, Rogers
   card — rename them or add your own), attach a receipt photo, and get suggestions from your
-  earlier expenses while you type. Four ways to split: equal, exact, percent, shares.
+  earlier expenses while you type. A new expense is yours alone until you pick people to share it
+  with; then there are four ways to split: equal, exact, percent, shares.
 - **Search and filters** — by name, category, way of paying, group, who paid, date and amount.
   Shortcuts: `>100`, `<50`, `#groceries`.
 - **Export to Excel** — one workbook with every expense plus month-by-category and
@@ -77,11 +80,11 @@ app itself — see [People: who can sign in](#people-who-can-sign-in).
 > confirmation e-mail. You can turn it off under **Authentication → Providers → Email** if you
 > would rather not have that step for a two-person household.
 
-> **Already set up before the People page, dark mode and backups were added?** Run
-> `supabase/schema.sql` once more. It tightens the access rules (see below) and adds what inviting
-> and removing people, and backups, need, and leaves everything else as it is. Until then the app
-> says the database needs updating when you try to invite or remove someone, and the Backups
-> screen says the same. Everything else keeps working.
+> **Already set up before the People page, dark mode, backups and your own categories were
+> added?** Run `supabase/schema.sql` once more. It tightens the access rules (see below) and adds
+> what inviting and removing people, backups and categories need, and leaves everything else as it
+> is. Until then the app says the database needs updating when you try to invite or remove someone
+> or to change the categories, and the Backups screen says the same. Everything else keeps working.
 
 ## People: who can sign in
 
@@ -128,6 +131,21 @@ the copy was made does not come back.
 Copies live in the database, next to the data itself. That protects against mistakes made in the
 app, not against the database being lost — so save a file now and then, and keep it somewhere
 other than this device. In demo mode copies live only in the browser.
+
+## Categories
+
+Open **Settings → Categories** (or **Add or remove categories** at the bottom of the category
+picker on Add expense).
+
+- **Add a category.** Give a name, a colour and an icon. It appears under **Yours** in the picker,
+  after the everyday ones.
+- **Remove one.** It leaves the picker, and imports stop filing things under it. **Expenses that
+  already have it keep it**: they still show it, and the Overview and search still count it. Its
+  monthly budget goes with it. **General** can't be removed — it is where anything without a
+  category lands.
+- **Add back.** Removed ones are listed at the bottom of the screen. Adding one back does not
+  bring back its budget.
+- **Change the look** of a category you added yourself (the pencil): its colour and icon.
 
 ## Appearance
 
@@ -237,6 +255,9 @@ account, the app says so and asks you to confirm before adding it again.
    same few days, similar name) are listed under **Duplicates** and left unticked.
 5. Press **Add N expenses**. With "Remember the names I confirm" ticked, each name you kept or
    changed is saved under **Settings → Merchant rules** and filed automatically next time.
+
+Like an expense added by hand, each line goes in under that person's name alone: it is not split
+with the group. To share one, open it afterwards and tick the people who should share it.
 
 What is left out by default: card payments, transfers, deposits, refunds and bank fees. The same
 statement line is never imported twice, even across overlapping date ranges.

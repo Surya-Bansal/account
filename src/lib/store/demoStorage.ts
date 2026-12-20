@@ -8,7 +8,7 @@ import { BACKUP_EVERY_MS, fromBackupData, sameContents, toBackupData, type Backu
 import { clearReceipts, getReceipt, putReceipt, removeReceipt } from './idbReceipts'
 
 // Bumped whenever the saved shape changes, so an older browser's sample data is replaced instead of crashing.
-const STORAGE_KEY = 'accounts.demo.v4'
+const STORAGE_KEY = 'accounts.demo.v5'
 /** Saved copies are kept apart from the data, so resetting the sample data need not touch them. */
 const BACKUPS_KEY = 'accounts.demo.backups'
 const RECEIPT_PREFIX = 'demo:'
@@ -240,6 +240,7 @@ function count(s: Snapshot): Record<string, number> {
     statementTxns: s.statementTxns.length,
     paymentMethods: s.paymentMethods.length,
     budgets: s.budgets.length,
+    categories: s.categories.length,
     backups: s.backups.length,
   }
 }

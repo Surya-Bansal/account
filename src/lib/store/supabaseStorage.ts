@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import type { Activity, AllowedEmail, BackupInfo, BackupKind, Budget, Expense, ExpenseShare, Friendship, Group, GroupMember, ImportBatch, MerchantRule, PaymentMethod, Profile, StatementTxn } from '../types'
+import type { Activity, AllowedEmail, BackupInfo, BackupKind, Budget, Category, Expense, ExpenseShare, Friendship, Group, GroupMember, ImportBatch, MerchantRule, PaymentMethod, Profile, StatementTxn } from '../types'
 import type { BackupData } from '../backup'
 import { type AccessStatus, type AuthResult, type AuthUser, type Snapshot, type Storage, type WriteBatch } from './types'
 import { newId } from '../id'
@@ -102,8 +102,10 @@ export class SupabaseStorage implements Storage {
     const rows = expenseRows as ExpenseRow[]
     const expenses: Expense[] = rows.map(({ shares: _shares, ...e }) => ({ ...e, currency: e.currency.trim() }))
     const shares: ExpenseShare[] = rows.flatMap((e) => e.shares ?? [])
-    // The backups are asked for separately, so that a database from before they existed still opens.
+    // The backups and the categories are asked for separately, so that a database from before they
+    // existed still opens.
     const backups = await this.client.from('acct_backups').select(BACKUP_COLUMNS).order('created_at', { ascending: false })
+    const categories = await this.client.from('acct_categories').select('*').order('name')
     return {
       profiles: profiles as Profile[],
       allowedEmails: allowedEmails as AllowedEmail[],
@@ -118,6 +120,7 @@ export class SupabaseStorage implements Storage {
       statementTxns: txns as StatementTxn[],
       paymentMethods: paymentMethods as PaymentMethod[],
       budgets: budgets as Budget[],
+      categories: (categories.data ?? []) as Category[],
       backups: (backups.data ?? []) as unknown as BackupInfo[],
     }
   }
@@ -158,9 +161,9 @@ export class SupabaseStorage implements Storage {
     const { data, error } = await this.client.rpc('acct_bulk_write', { p_payload: batch })
     if (error) fail(friendlyWriteError(error.message))
     const result = (data ?? {}) as Record<string, number>
-    // A database that still runs an earlier version of the script quietly ignores keys it doesn't know.
-    const peopleKeys: (keyof WriteBatch)[] = ['allowed_emails', 'allowed_emails_delete', 'people_remove', 'people_restore']
-    if (peopleKeys.some((k) => k in batch) && peopleKeys.every((k) => !(k in result))) {
+    // A database that still runs an earlier version of the script quietly ignores keys it doesn't know,
+    // so a change would look saved and then be gone at the next load. Every key sent comes back counted.
+    if (Object.keys(batch).some((k) => !(k in result))) {
       fail('The database needs updating for this. Run supabase/schema.sql in the Supabase SQL editor, reload this page, then try again.')
     }
     return result

@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { CalendarDays, Paperclip, RotateCcw, Search as SearchIcon, SlidersHorizontal, X } from 'lucide-react'
 import { useApp } from '../lib/store/AppStore'
 import type { Expense } from '../lib/types'
-import { CATEGORIES } from '../lib/categories'
+import { pickableCategories } from '../lib/categories'
 import { byCategory, NO_METHOD } from '../lib/overview'
 import { activeFilterCount, searchExpenses, type SearchFilters, type SearchSort } from '../lib/search'
 import { formatMoney, parseMoneyInput } from '../lib/money'
@@ -69,9 +69,9 @@ export default function SearchPage() {
         data.expenses,
         filters,
         (e: Expense) => [e.group_id ? groupsById.get(e.group_id) : 'friends', profileById(e.payer_profile_id)?.name, e.payment_method_id ? paymentMethodById(e.payment_method_id)?.label : null].filter(Boolean).join(' '),
-        (term) => CATEGORIES.find((c) => c.id.toLowerCase().startsWith(term.toLowerCase()))?.id ?? null,
+        (term) => pickableCategories().find((c) => c.id.toLowerCase().startsWith(term.toLowerCase()))?.id ?? null,
       ),
-    [data.expenses, filters, groupsById, profileById, paymentMethodById],
+    [data.expenses, data.categories, filters, groupsById, profileById, paymentMethodById],
   )
   const currency = me?.default_currency ?? 'CAD'
   const total = results.reduce((s, e) => (e.is_payment ? s : s + Math.round(e.amount * 100)), 0)
@@ -131,7 +131,11 @@ export default function SearchPage() {
             <SelectField label="Category">
               <Select value={filters.category ?? ''} onChange={(e) => set('category', e.target.value || null)}>
                 <option value="">Any category</option>
-                {CATEGORIES.map((c) => (
+                {/* A category chosen from a link may have been removed since; it can still be shown and cleared. */}
+                {filters.category && !pickableCategories().some((c) => c.id === filters.category) && (
+                  <option value={filters.category}>{filters.category}</option>
+                )}
+                {pickableCategories().map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.label}
                   </option>

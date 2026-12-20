@@ -29,6 +29,21 @@ export interface Budget {
   updated_at: string
 }
 
+/**
+ * The household's own changes to the category list: a category it added, or one of the app's
+ * built-ins that it removed. Expenses carry a category by name, so the name is the key.
+ */
+export interface Category {
+  name: string
+  /** null for a built-in one: it keeps the colour and icon the app gives it. */
+  color: string | null
+  icon: string | null
+  /** Set when the category has been removed from the picker. */
+  archived_at: string | null
+  created_by: string | null
+  created_at: string
+}
+
 /** Someone who has been invited to sign in. Until they do, there is no profile for them. */
 export interface AllowedEmail {
   /** Stored in lower case. */

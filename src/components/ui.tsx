@@ -1,4 +1,4 @@
-import { useEffect, type ButtonHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react'
+import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react'
 import { ChevronDown, X } from 'lucide-react'
 import { cn } from '../lib/cn'
 
@@ -9,13 +9,22 @@ export function Sheet({
   title,
   children,
   footer,
+  scrollKey,
 }: {
   open: boolean
   onClose: () => void
   title: ReactNode
   children: ReactNode
   footer?: ReactNode
+  /** The body scrolls back to the top whenever this changes, as when a list that was scrolled down gives way to a form. */
+  scrollKey?: unknown
 }) {
+  const body = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    body.current?.scrollTo(0, 0)
+  }, [scrollKey])
+
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
@@ -47,7 +56,7 @@ export function Sheet({
             <X size={18} />
           </button>
         </div>
-        <div className="scroll-thin overflow-y-auto px-5 pb-6">{children}</div>
+        <div ref={body} className="scroll-thin overflow-y-auto px-5 pb-6">{children}</div>
         {footer && <div className="safe-bottom border-t border-line bg-surface px-5 py-3">{footer}</div>}
       </div>
     </div>

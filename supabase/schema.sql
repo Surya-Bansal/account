@@ -210,6 +210,18 @@ create table if not exists public.acct_budgets (
   updated_at     timestamptz not null default now()
 );
 
+-- The household's own changes to the category list: a category it added, or one of the app's
+-- built-ins that it removed. Expenses carry a category by name, so the name is the key. A row
+-- whose name the app knows already only says that it was removed (archived_at set) or brought back.
+create table if not exists public.acct_categories (
+  name        text primary key check (btrim(name) <> '' and length(name) <= 40),
+  color       text check (color is null or color ~ '^#[0-9a-fA-F]{6}$'),
+  icon        text check (icon is null or icon ~ '^[A-Za-z]{2,24}$'),
+  archived_at timestamptz,
+  created_by  uuid references public.acct_profiles (id) on delete set null,
+  created_at  timestamptz not null default now()
+);
+
 -- Full copies of the app's data, for undoing mistakes. Made automatically about once a week
 -- and before every restore; only the newest few of each kind are kept (section 10).
 create table if not exists public.acct_backups (
@@ -257,7 +269,7 @@ declare
   tables text[] := array[
     'acct_allowed_emails', 'acct_profiles', 'acct_friendships', 'acct_groups', 'acct_group_members',
     'acct_payment_methods', 'acct_expenses', 'acct_expense_shares', 'acct_activity', 'acct_merchant_rules',
-    'acct_import_batches', 'acct_statement_txns', 'acct_budgets', 'acct_backups'
+    'acct_import_batches', 'acct_statement_txns', 'acct_budgets', 'acct_categories', 'acct_backups'
   ];
 begin
   foreach t in array tables loop
@@ -331,6 +343,7 @@ create trigger acct_on_auth_user_created
 --     expenses_insert, expenses_update [{id, ...fields}], shares_delete [expense ids],
 --     shares_insert, activity, batches, statement_txns, rules, rules_delete [ids],
 --     payment_methods, payment_methods_delete [ids], budgets, budgets_delete [categories],
+--     categories [{name, color, icon, archived_at}],
 --     allowed_emails [invites], allowed_emails_delete [e-mails],
 --     people_remove [profile ids], people_restore [profile ids]
 --   Returns the number of rows written per key.
@@ -534,6 +547,17 @@ begin
   where b.category = x.category;
   get diagnostics n = row_count;
   result := result || jsonb_build_object('budgets_delete', n);
+
+  -- Categories of the household's own, and ones removed or brought back: one row per name.
+  -- Removing is a row with archived_at set; bringing back is the same row with it cleared.
+  insert into public.acct_categories as c (name, color, icon, archived_at, created_by, created_at)
+  select btrim(r.name), r.color, r.icon, r.archived_at, actor, coalesce(r.created_at, now())
+  from jsonb_to_recordset(payload->'categories') as r (name text, color text, icon text, archived_at timestamptz, created_at timestamptz)
+  where btrim(coalesce(r.name, '')) <> ''
+  on conflict (name) do update
+    set color = excluded.color, icon = excluded.icon, archived_at = excluded.archived_at;
+  get diagnostics n = row_count;
+  result := result || jsonb_build_object('categories', n);
 
   -- The sign-up list: inviting someone, or changing an invite that hasn't been used yet.
   insert into public.acct_allowed_emails as a (email, name, avatar_color, avatar_emoji, default_currency)
@@ -759,7 +783,8 @@ as $$
     'batches',         (select coalesce(jsonb_agg(to_jsonb(t) order by t.created_at, t.id), '[]'::jsonb) from public.acct_import_batches t),
     'statement_txns',  (select coalesce(jsonb_agg(to_jsonb(t) order by t.fingerprint), '[]'::jsonb) from public.acct_statement_txns t),
     'payment_methods', (select coalesce(jsonb_agg(to_jsonb(t) order by t.sort_order, t.id), '[]'::jsonb) from public.acct_payment_methods t),
-    'budgets',         (select coalesce(jsonb_agg(to_jsonb(t) order by t.category), '[]'::jsonb) from public.acct_budgets t)
+    'budgets',         (select coalesce(jsonb_agg(to_jsonb(t) order by t.category), '[]'::jsonb) from public.acct_budgets t),
+    'categories',      (select coalesce(jsonb_agg(to_jsonb(t) order by t.name), '[]'::jsonb) from public.acct_categories t)
   );
 $$;
 
@@ -887,7 +912,7 @@ begin
     raise exception 'This is not an Accounts backup.';
   end if;
   foreach key in array array['profiles', 'allowed_emails', 'friendships', 'groups', 'members', 'expenses', 'shares',
-                               'activity', 'rules', 'batches', 'statement_txns', 'payment_methods', 'budgets']
+                               'activity', 'rules', 'batches', 'statement_txns', 'payment_methods', 'budgets', 'categories']
   loop
     if p_data->key is not null and jsonb_typeof(p_data->key) is distinct from 'array' then
       raise exception 'This is not an Accounts backup.';
@@ -919,6 +944,7 @@ begin
   delete from public.acct_friendships;
   delete from public.acct_groups;
   delete from public.acct_budgets;
+  delete from public.acct_categories;
   delete from public.acct_payment_methods;
   delete from public.acct_allowed_emails;
   delete from public.acct_profiles;
@@ -941,6 +967,8 @@ begin
   insert into public.acct_payment_methods  select * from jsonb_populate_recordset(null::public.acct_payment_methods, p_data->'payment_methods');
   insert into public.acct_allowed_emails   select * from jsonb_populate_recordset(null::public.acct_allowed_emails, p_data->'allowed_emails');
   insert into public.acct_budgets          select * from jsonb_populate_recordset(null::public.acct_budgets, p_data->'budgets');
+  -- A copy from before categories could be changed simply has none, and then this adds no rows.
+  insert into public.acct_categories       select * from jsonb_populate_recordset(null::public.acct_categories, p_data->'categories');
   insert into public.acct_import_batches   select * from jsonb_populate_recordset(null::public.acct_import_batches, p_data->'batches');
   insert into public.acct_friendships      select * from jsonb_populate_recordset(null::public.acct_friendships, p_data->'friendships');
   insert into public.acct_group_members    select * from jsonb_populate_recordset(null::public.acct_group_members, p_data->'members');

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { EyeOff, Tag, Trash2 } from 'lucide-react'
 import { useApp } from '../lib/store/AppStore'
 import type { MerchantRule } from '../lib/types'
-import { PICKABLE_CATEGORIES } from '../lib/categories'
+import { pickableCategories } from '../lib/categories'
 import { CategoryIcon } from '../components/CategoryIcon'
 import { Button, EmptyState, Field, PageHeader, Select, Sheet, inputClass } from '../components/ui'
 
@@ -159,7 +159,9 @@ function RuleSheet({ rule, onClose, onSave }: { rule: MerchantRule | null; onClo
               <Field label="Category">
                 <Select value={category} onChange={(e) => setCategory(e.target.value)}>
                   <option value="">No category</option>
-                  {PICKABLE_CATEGORIES.map((c) => (
+                  {/* The rule may point at a category that has been removed since. */}
+                  {category && !pickableCategories().some((c) => c.id === category) && <option value={category}>{category}</option>}
+                  {pickableCategories().map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.label}
                     </option>

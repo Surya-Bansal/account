@@ -11,7 +11,7 @@ import { createMatcher, type SuggestionSource } from '../lib/import/match'
 import { defaultIgnoreReason } from '../lib/import/tabular'
 import { fingerprints } from '../lib/import/fingerprint'
 import { diceSimilarity, normalizeDescriptor } from '../lib/import/normalize'
-import { CATEGORY_SECTIONS, DEFAULT_CATEGORY, PICKABLE_CATEGORIES } from '../lib/categories'
+import { CATEGORY_SECTIONS, DEFAULT_CATEGORY, isCategory, pickableCategories } from '../lib/categories'
 import { formatMoney, fromCents } from '../lib/money'
 import { formatDate, parseISODate } from '../lib/dates'
 import { newId, nowISO } from '../lib/id'
@@ -116,7 +116,8 @@ export default function StatementImportPage() {
         reason: s.reason,
         key: s.key,
         description: s.description || txn.description,
-        category: s.category ?? '',
+        // A suggestion is no use if it names a category the household has removed.
+        category: isCategory(s.category) ? s.category : '',
         groupId: g,
         payerId,
       }
@@ -212,8 +213,9 @@ export default function StatementImportPage() {
       const now = nowISO()
       const chosen = rows.filter((r) => r.selected)
       const built = chosen.map((r) => {
-        let participants = r.groupId ? groupMembers(r.groupId) : []
-        if (!participants.includes(r.payerId)) participants = [r.payerId, ...participants]
+        // Like an expense added by hand, a line from someone's statement is theirs alone: it is
+        // not split with the group unless that is changed on the expense afterwards.
+        const participants = [r.payerId]
         const input: ExpenseInput = {
           new_id: r.expenseId,
           group_id: r.groupId || null,
@@ -338,7 +340,7 @@ export default function StatementImportPage() {
                   <option value={NO_GROUP}>No group (only you)</option>
                 </Select>
               </Field>
-              <Field label="Paid by" hint="Split equally with the other group members.">
+              <Field label="Paid by" hint="Each line is theirs alone — not split with the group.">
                 <Select value={payerId} onChange={(e) => choosePayer(e.target.value)}>
                   {(groupId === NO_GROUP ? [me.id] : groupMembers(groupId)).map((id) => (
                     <option key={id} value={id}>
@@ -511,15 +513,19 @@ function ReviewListItem({
               />
               <Select value={row.category} onChange={(e) => onPatch(row.id, { category: e.target.value })} aria-label="Category" className="h-9 [&>select]:h-9 [&>select]:text-sm">
                 <option value="">No category</option>
-                {CATEGORY_SECTIONS.map((s) => (
-                  <optgroup key={s.id} label={s.title}>
-                    {PICKABLE_CATEGORIES.filter((c) => c.section === s.id).map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
+                {CATEGORY_SECTIONS.map((s) => {
+                  const options = pickableCategories().filter((c) => c.section === s.id)
+                  if (options.length === 0) return null
+                  return (
+                    <optgroup key={s.id} label={s.title}>
+                      {options.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )
+                })}
               </Select>
               <Select value={row.groupId} onChange={(e) => onPatch(row.id, { groupId: e.target.value })} aria-label="Group" className="h-9 [&>select]:h-9 [&>select]:text-sm">
                 <option value="">No group</option>

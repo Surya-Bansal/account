@@ -22,6 +22,7 @@ const snapshot: Snapshot = {
   profiles: [{ id: 'p1', user_id: null, name: 'Sam', email: null, avatar_color: '#3b82f6', avatar_emoji: null, default_currency: 'CAD', created_by: null, archived_at: null, created_at: '2026-01-01T00:00:00.000Z' }],
   allowedEmails: [{ email: 'me@example.com', name: 'Me', avatar_color: '#ec4899', avatar_emoji: null, default_currency: 'CAD' }],
   budgets: [{ category: 'Groceries', monthly_amount: 600, updated_by: 'p1', updated_at: '2026-01-01T00:00:00.000Z' }],
+  categories: [{ name: 'Coffee', color: '#ea580c', icon: 'Utensils', archived_at: null, created_by: 'p1', created_at: '2026-01-01T00:00:00.000Z' }],
   backups: [copy('b1', 3)],
 }
 
@@ -69,9 +70,12 @@ describe('a saved copy', () => {
       JSON.stringify({ ...base, shares: [null] }),
       JSON.stringify({ ...base, groups: [[]] }),
       JSON.stringify({ ...base, budgets: undefined }),
+      JSON.stringify({ ...base, categories: 'x' }),
       '{ "format": 1,',
     ]
     for (const text of bad) expect(() => parseBackupFile(text), text.slice(0, 40)).toThrow('That file is not an Accounts backup.')
+    // A copy from before categories could be changed simply has no list of them.
+    expect(parseBackupFile(JSON.stringify({ ...base, categories: undefined })).categories).toEqual([])
   })
 
   it('is the same as another when the rows match, whatever the activity log says', () => {
@@ -85,6 +89,9 @@ describe('a saved copy', () => {
     expect(sameContents(earlier, toBackupData(logged))).toBe(true)
     const changed: Snapshot = { ...snapshot, budgets: [{ category: 'Groceries', monthly_amount: 500, updated_by: null, updated_at: '2026-01-02T00:00:00.000Z' }] }
     expect(sameContents(earlier, toBackupData(changed))).toBe(false)
+    // So does removing a category.
+    const removed: Snapshot = { ...snapshot, categories: [{ ...snapshot.categories[0]!, archived_at: '2026-01-02T00:00:00.000Z' }] }
+    expect(sameContents(earlier, toBackupData(removed))).toBe(false)
   })
 
   it('is named after the day it was taken, in the local time zone', () => {

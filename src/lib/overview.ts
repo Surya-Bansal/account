@@ -4,7 +4,7 @@
 import type { Expense, ExpenseShare, PaymentMethod } from './types'
 import { monthKey, pad, todayISO } from './dates'
 import { toCents } from './money'
-import { categoryDef, isCategory } from './categories'
+import { categoryDef, isKnownCategory } from './categories'
 
 export type OverviewScope = { kind: 'all' } | { kind: 'group'; id: string } | { kind: 'friends' }
 
@@ -80,8 +80,9 @@ export function byCategory(expenses: Expense[]): Slice[] {
   return slices(
     expenses,
     (e) => e.category || 'General',
-    (_e, id) => (isCategory(id) ? id : id || 'General'),
-    (_e, id) => (isCategory(id) ? categoryDef(id).color : UNKNOWN_COLOR),
+    // A category the household has removed still counts: the money was spent under it.
+    (_e, id) => (isKnownCategory(id) ? id : id || 'General'),
+    (_e, id) => (isKnownCategory(id) ? categoryDef(id).color : UNKNOWN_COLOR),
   )
 }
 
@@ -171,7 +172,7 @@ export function compareCategories(now: Expense[], before: Expense[]): CategoryCo
     .map((category) => {
       const nowCents = nowMap.get(category) ?? 0
       const beforeCents = beforeMap.get(category) ?? 0
-      return { category, color: isCategory(category) ? categoryDef(category).color : UNKNOWN_COLOR, nowCents, beforeCents, diffCents: nowCents - beforeCents }
+      return { category, color: isKnownCategory(category) ? categoryDef(category).color : UNKNOWN_COLOR, nowCents, beforeCents, diffCents: nowCents - beforeCents }
     })
     .sort((a, b) => b.nowCents - a.nowCents || b.beforeCents - a.beforeCents)
 }

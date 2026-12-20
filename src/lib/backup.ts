@@ -1,4 +1,4 @@
-import type { Activity, AllowedEmail, BackupInfo, Budget, Expense, ExpenseShare, Friendship, Group, GroupMember, ImportBatch, MerchantRule, PaymentMethod, Profile, StatementTxn } from './types'
+import type { Activity, AllowedEmail, BackupInfo, Budget, Category, Expense, ExpenseShare, Friendship, Group, GroupMember, ImportBatch, MerchantRule, PaymentMethod, Profile, StatementTxn } from './types'
 import type { Snapshot } from './store/types'
 import { dayKey, formatDate } from './dates'
 
@@ -19,6 +19,7 @@ export interface BackupData {
   statement_txns: StatementTxn[]
   payment_methods: PaymentMethod[]
   budgets: Budget[]
+  categories: Category[]
 }
 
 export const BACKUP_KEYS = [
@@ -35,6 +36,7 @@ export const BACKUP_KEYS = [
   'statement_txns',
   'payment_methods',
   'budgets',
+  'categories',
 ] as const satisfies readonly (keyof BackupData)[]
 
 /** How often a copy is made by itself: the first time the app is opened after this long. */
@@ -63,6 +65,7 @@ export function toBackupData(data: Snapshot, takenAt = new Date().toISOString())
     statement_txns: data.statementTxns,
     payment_methods: data.paymentMethods,
     budgets: data.budgets,
+    categories: data.categories,
   }
 }
 
@@ -82,6 +85,7 @@ export function fromBackupData(data: BackupData): Omit<Snapshot, 'backups'> {
     statementTxns: data.statement_txns,
     paymentMethods: data.payment_methods,
     budgets: data.budgets,
+    categories: data.categories ?? [],
   }
 }
 
@@ -99,6 +103,11 @@ export function parseBackupFile(text: string): BackupData {
   const data = parsed as Record<string, unknown>
   if (data.format !== 1) throw new Error(NOT_A_BACKUP)
   for (const key of BACKUP_KEYS) {
+    // A copy from before categories could be added and removed has no list of them.
+    if (key === 'categories' && data[key] === undefined) {
+      data.categories = []
+      continue
+    }
     const rows = data[key]
     if (!Array.isArray(rows) || rows.some((r) => !r || typeof r !== 'object' || Array.isArray(r))) throw new Error(NOT_A_BACKUP)
   }

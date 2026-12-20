@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { CalendarDays, ChevronLeft, ChevronRight, Minus, TrendingDown, TrendingUp } from 'lucide-react'
 import { useApp } from '../lib/store/AppStore'
-import { isCategory } from '../lib/categories'
+import { isKnownCategory } from '../lib/categories'
 import { formatDate, monthKey, monthLabel, toISODate, todayISO } from '../lib/dates'
 import { formatMoney, formatMoneyCompact } from '../lib/money'
 import {
@@ -157,7 +157,7 @@ export default function OverviewPage() {
           ) : (
             <ul className="space-y-3">
               {shownCategories.map((c) => (
-                <CategoryBar key={c.id} slice={c} total={categoryTotal} currency={currency} to={isCategory(c.id) ? searchFor(month, { category: c.id }) : searchFor(month)} />
+                <CategoryBar key={c.id} slice={c} total={categoryTotal} currency={currency} to={isKnownCategory(c.id) ? searchFor(month, { category: c.id }) : searchFor(month)} />
               ))}
               {restCategories.length > 0 && (
                 <CategoryBar

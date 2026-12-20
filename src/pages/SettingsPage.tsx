@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Archive, ArchiveRestore, ChevronRight, Database, Download, HardDrive, LogOut, Pencil, PiggyBank, Plus, RotateCcw, Search, Tag, Trash2, Upload, Users, Wallet, X } from 'lucide-react'
+import { Archive, ArchiveRestore, ChevronRight, Database, Download, HardDrive, LogOut, Pencil, PiggyBank, Plus, RotateCcw, Search, Shapes, Tag, Trash2, Upload, Users, Wallet, X } from 'lucide-react'
 import { useApp } from '../lib/store/AppStore'
 import type { PaymentKind } from '../lib/types'
-import { PICKABLE_CATEGORIES, categoryDef } from '../lib/categories'
+import { categoryDef, pickableCategories } from '../lib/categories'
 import { byCategory, inMonth } from '../lib/overview'
 import { unbudgetedCategories } from '../lib/budgets'
 import { categorySheet, downloadWorkbook, expenseSheet, exportFileName, methodSheet } from '../lib/export'
@@ -14,6 +14,7 @@ import { CategoryIcon } from '../components/CategoryIcon'
 import { MethodDot } from '../components/PaymentBadge'
 import { AppearanceSwitch } from '../components/Appearance'
 import { BackupsSheet } from '../components/BackupsSheet'
+import { CategoriesSheet } from '../components/CategoriesSheet'
 import { Button, Card, Field, PageHeader, Segmented, Select, Sheet, inputClass } from '../components/ui'
 import { cn } from '../lib/cn'
 
@@ -29,8 +30,10 @@ export default function SettingsPage() {
   const [paymentsOpen, setPaymentsOpen] = useState(section === 'payments')
   const [budgetsOpen, setBudgetsOpen] = useState(section === 'budgets')
   const [backupsOpen, setBackupsOpen] = useState(section === 'backups')
+  const [categoriesOpen, setCategoriesOpen] = useState(section === 'categories')
   const [exporting, setExporting] = useState(false)
   if (!me) return null
+  const removedCategories = data.categories.filter((c) => c.archived_at).length
 
   const exportExcel = async () => {
     setExporting(true)
@@ -76,6 +79,7 @@ export default function SettingsPage() {
       <div className="mt-4 overflow-hidden rounded-2xl bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
         <Row to="/people" icon={<Users size={20} />} title="People and sign-in" text="Invite someone to sign in, or remove them from the household" badge={data.profiles.filter((p) => !p.archived_at).length || undefined} />
         <Row icon={<HardDrive size={20} />} title="Backups" text={backups[0] ? `Newest copy ${relativeTime(backups[0].created_at)}` : 'No copy yet'} onClick={() => setBackupsOpen(true)} badge={backups.length || undefined} />
+        <Row icon={<Shapes size={20} />} title="Categories" text={removedCategories ? `${pickableCategories().length} in the picker · ${removedCategories} removed` : 'Add your own, or remove ones you don’t use'} onClick={() => setCategoriesOpen(true)} />
         <Row icon={<Wallet size={20} />} title="Ways of paying" text="Cash, Scotiabank, PC and the rest — rename, hide or add one" onClick={() => setPaymentsOpen(true)} />
         <Row icon={<PiggyBank size={20} />} title="Budgets" text={data.budgets.length ? `${data.budgets.length} monthly budget${data.budgets.length === 1 ? '' : 's'}` : 'Set a monthly limit per category'} onClick={() => setBudgetsOpen(true)} />
         <Row to="/import" icon={<Upload size={20} />} title="Import" text="A CSV export of expenses, or a bank statement" />
@@ -111,6 +115,7 @@ export default function SettingsPage() {
       <PaymentMethodsSheet open={paymentsOpen} onClose={() => setPaymentsOpen(false)} />
       <BudgetsSheet open={budgetsOpen} onClose={() => setBudgetsOpen(false)} />
       <BackupsSheet open={backupsOpen} onClose={() => setBackupsOpen(false)} />
+      <CategoriesSheet open={categoriesOpen} onClose={() => setCategoriesOpen(false)} />
     </>
   )
 }
@@ -355,8 +360,8 @@ function BudgetsSheet({ open, onClose }: { open: boolean; onClose: () => void })
   const sorted = useMemo(() => [...budgets].sort((a, b) => a.category.localeCompare(b.category)), [budgets])
   const candidates = useMemo(() => {
     const used = byCategory(data.expenses.filter((e) => !e.is_payment)).map((c) => c.id)
-    return unbudgetedCategories(budgets, used, PICKABLE_CATEGORIES.filter((c) => c.id !== 'General').map((c) => c.id))
-  }, [data.expenses, budgets])
+    return unbudgetedCategories(budgets, used, pickableCategories().filter((c) => c.id !== 'General').map((c) => c.id))
+  }, [data.expenses, budgets, data.categories])
   const pick = candidates[0] ?? ''
 
   const save = async (category: string, text: string) => {

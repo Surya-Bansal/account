@@ -15,13 +15,30 @@ const ICONS: Record<CategoryIconName, LucideIcon> = {
 
 const SIZES = { sm: ['h-8 w-8 rounded-lg', 15], md: ['h-10 w-10 rounded-xl', 18], lg: ['h-12 w-12 rounded-2xl', 22] } as const
 
-/** Coloured tile with the category's icon, used in expense lists and charts. */
-export function CategoryIcon({ category, size = 'md', className = '' }: { category: string | null | undefined; size?: keyof typeof SIZES; className?: string }) {
+/**
+ * Coloured tile with the category's icon, used in expense lists and charts. A category of the
+ * household's own, or one being created, can pass its icon and colour directly.
+ */
+export function CategoryIcon({
+  category,
+  size = 'md',
+  className = '',
+  icon,
+  color,
+}: {
+  category?: string | null
+  size?: keyof typeof SIZES
+  className?: string
+  /** Shown instead of the category's own icon. */
+  icon?: CategoryIconName
+  /** Shown instead of the category's own colour. */
+  color?: string
+}) {
   const def = categoryDef(category)
-  const Icon = ICONS[def.icon]
+  const Icon = ICONS[icon ?? def.icon] ?? Tag
   const [box, glyph] = SIZES[size]
   return (
-    <span className={`inline-flex shrink-0 items-center justify-center text-white ${box} ${className}`} style={{ backgroundColor: def.color }} aria-hidden="true">
+    <span className={`inline-flex shrink-0 items-center justify-center text-white ${box} ${className}`} style={{ backgroundColor: color ?? def.color }} aria-hidden="true">
       <Icon size={glyph} strokeWidth={2.2} />
     </span>
   )
