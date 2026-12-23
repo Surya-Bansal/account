@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Eye, EyeOff, Lock, Mail, ReceiptText, TriangleAlert, UserRound } from 'lucide-react'
 import { useApp } from '../lib/store/AppStore'
 import { enterGuest } from '../lib/store/guest'
-import { GUEST_CAST } from '../lib/store/demoSeed'
+import { DEMO_PEOPLE } from '../lib/store/demoSeed'
 import { Button, Field, inputClass } from '../components/ui'
 import { cn } from '../lib/cn'
 
@@ -118,7 +118,7 @@ export default function LoginPage() {
           <Button variant="secondary" full size="lg" onClick={enterGuest}>
             <UserRound size={18} /> Continue as guest
           </Button>
-          <p className="mt-3 text-center text-xs leading-5 text-ink-soft">Look around with sample data, as {GUEST_CAST.me.name}. Nothing you do there touches an account, and it stays in this browser.</p>
+          <p className="mt-3 text-center text-xs leading-5 text-ink-soft">Look around with sample data, as {DEMO_PEOPLE.me.name}. Nothing you do there touches an account, and it stays in this browser.</p>
         </div>
       </div>
     </div>

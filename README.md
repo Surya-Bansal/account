@@ -49,12 +49,19 @@ npm run dev
 ```
 
 Open the address it prints. With no Supabase settings the app runs in **demo mode** with sample
-data that lives only in your browser.
+data that lives only in your browser. **Settings → Reset demo data** starts it over.
 
-On a site with accounts, the sign-in page has **Continue as guest**: the same app with sample
-data, signed in as Jane Doe. It lasts for that tab, nothing a guest does touches an account or
-the database, and what they change stays in that browser. **Settings → Sign out** leaves the
-sample data again.
+On a site with accounts, the sign-in page has **Continue as guest**: the same app with the same
+sample data, signed in as Jane Doe. It lasts for that tab, nothing a guest does touches an
+account or the database, and what they change stays in that browser. **Settings → Sign out**
+leaves the sample data again, and **Settings → Reset sample data** starts it over.
+
+The sample is a year in the life of four invented people. Jane Doe shares a home with Surya B;
+Sarah H, who is invited but has not signed up, and Anya Z, who is on expenses only, share a
+camping trip, a ski weekend and a monthly dinner club with them. There is rent of $1,000 a month,
+spending in about 20 categories, six ways of paying, regular bills (the electricity one higher
+than usual), budgets, and a settling-up at the end of every past month — so there is something to
+see on every page. Nothing in it comes from anyone's real expenses.
 
 ## Connect your Supabase project
 

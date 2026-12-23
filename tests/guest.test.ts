@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { enterGuest, isGuest, leaveGuest } from '../src/lib/store/guest'
-import { DEMO_DEV, DEMO_SAHI, DEMO_SURYA, GUEST_CAST, buildDemoAllowedEmails, buildDemoExpenses, buildDemoProfiles } from '../src/lib/store/demoSeed'
+import { DEMO_PEOPLE } from '../src/lib/store/demoSeed'
 import { DemoStorage } from '../src/lib/store/demoStorage'
 
 /**
@@ -73,34 +73,30 @@ describe('continuing as a guest', () => {
 })
 
 describe('the sample data a guest sees', () => {
-  it('shows the guest as Jane Doe, with everything else as in the demo', () => {
-    const guest = buildDemoProfiles(GUEST_CAST)
-    expect(guest.map((p) => [p.id, p.name, p.user_id])).toEqual([
-      [DEMO_SURYA, 'Jane Doe', 'demo-user'],
-      [DEMO_SAHI, 'Sahi', 'demo-user-2'],
-      [DEMO_DEV, 'Dev', null],
-    ])
-    expect(guest[0]!.email).toBe('jane@example.com')
-    expect(buildDemoAllowedEmails(GUEST_CAST).map((a) => a.email).sort()).toEqual(['jane@example.com', 'sahi@example.com'])
-    // The local demo is as it was.
-    expect(buildDemoProfiles()[0]).toMatchObject({ id: DEMO_SURYA, name: 'Surya', email: 'surya@example.com' })
-  })
-
-  it('names the guest, not the demo person, where an expense mentions them', () => {
-    const guest = buildDemoExpenses(GUEST_CAST).expenses.map((e) => e.description)
-    expect(guest).toContain('Dev paid Jane')
-    expect(guest.some((d) => d.includes('Surya'))).toBe(false)
-    // The same expenses otherwise.
-    expect(guest.filter((d) => d !== 'Dev paid Jane')).toEqual(buildDemoExpenses().expenses.map((e) => e.description).filter((d) => d !== 'Dev paid Surya'))
-  })
-
-  it('is signed in as the guest, and kept apart from the local demo', async () => {
+  it('is signed in as Jane Doe, the same sample as the local demo', async () => {
     const asGuest = DemoStorage.create('guest')
     expect(await asGuest.getSession()).toEqual({ id: 'demo-user', email: 'jane@example.com' })
     const data = await asGuest.load()
-    expect(data.profiles.find((p) => p.name === 'Jane Doe')?.id).toBe(DEMO_SURYA)
-    expect(data.allowedEmails.map((a) => a.name).sort()).toEqual(['Jane Doe', 'Sahi'])
+    expect(data.profiles.map((p) => [p.name, p.user_id])).toEqual([
+      ['Jane Doe', 'demo-user'],
+      ['Surya B', 'demo-user-2'],
+      ['Sarah H', null],
+      ['Anya Z', null],
+    ])
+    // The person the sign-in belongs to is the first one, and the others are friends of theirs.
+    expect(data.profiles[0]!.id).toBe(DEMO_PEOPLE.me.id)
+    expect(data.friendships.filter((f) => f.profile_id === DEMO_PEOPLE.me.id).map((f) => f.friend_id).sort()).toEqual([DEMO_PEOPLE.anya.id, DEMO_PEOPLE.partner.id, DEMO_PEOPLE.sarah.id].sort())
     const demo = DemoStorage.create()
-    expect((await demo.load()).profiles.map((p) => p.name)).toEqual(['Surya', 'Sahi', 'Dev'])
+    expect((await demo.load()).profiles.map((p) => p.name)).toEqual(['Jane Doe', 'Surya B', 'Sarah H', 'Anya Z'])
+  })
+
+  it('goes back to the sample on resetting', async () => {
+    const guest = DemoStorage.create('guest')
+    await guest.write({ budgets: [{ category: 'General', monthly_amount: 99, updated_by: DEMO_PEOPLE.me.id, updated_at: new Date().toISOString() }] })
+    expect((await guest.load()).budgets.some((b) => b.category === 'General')).toBe(true)
+    guest.reset()
+    const data = await guest.load()
+    expect(data.budgets.some((b) => b.category === 'General')).toBe(false)
+    expect(data.expenses.some((e) => e.description === 'Rent' && e.amount === 1000)).toBe(true)
   })
 })

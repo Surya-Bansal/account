@@ -1,30 +1,31 @@
 import type { Activity, BackupInfo, BackupKind, Friendship } from '../types'
 import { EMPTY_SNAPSHOT, type AccessStatus, type AuthResult, type AuthUser, type Snapshot, type Storage, type WriteBatch } from './types'
 import { applyBatch } from './applyBatch'
-import { DEMO_SAHI, DEMO_SURYA, DEMO_DEV, DEMO_CAST, GUEST_CAST, buildDemoAllowedEmails, buildDemoBudgets, buildDemoExpenses, buildDemoGroups, buildDemoMembers, buildDemoPaymentMethods, buildDemoProfiles, buildDemoRules, type DemoCast } from './demoSeed'
+import { DEMO_PEOPLE, buildDemoAllowedEmails, buildDemoBudgets, buildDemoExpenses, buildDemoGroups, buildDemoMembers, buildDemoPaymentMethods, buildDemoProfiles, buildDemoRules } from './demoSeed'
 import { newId } from '../id'
 import { makeActivity } from '../activity'
 import { BACKUP_EVERY_MS, fromBackupData, sameContents, toBackupData, type BackupData } from '../backup'
 import { clearReceipts, getReceipt, putReceipt, removeReceipt } from './idbReceipts'
 
 interface Sample {
-  /** Bumped whenever the saved shape changes, so an older browser's sample data is replaced instead of crashing. */
+  /** Bumped whenever the sample data or its saved shape changes, so a browser's older copy is replaced. */
   key: string
   /** Saved copies are kept apart from the data, so resetting the sample data need not touch them. */
   backupsKey: string
-  cast: DemoCast
 }
 
 /** The two sets of sample data: the local demo (no project configured) and the guest view of the sign-in page. */
 const SAMPLES = {
-  demo: { key: 'accounts.demo.v5', backupsKey: 'accounts.demo.backups', cast: DEMO_CAST },
-  guest: { key: 'accounts.guest.v1', backupsKey: 'accounts.guest.backups', cast: GUEST_CAST },
+  demo: { key: 'accounts.demo.v6', backupsKey: 'accounts.demo.backups' },
+  guest: { key: 'accounts.guest.v2', backupsKey: 'accounts.guest.backups' },
 } as const satisfies Record<string, Sample>
 export type SampleSet = keyof typeof SAMPLES
 
 const RECEIPT_PREFIX = 'demo:'
-/** The sign-in the sample data knows, shared by both sets: it is what joins the person to "their" profile. */
+/** The sign-in the sample data knows: it is what joins the signed-in person to "their" profile. */
 const DEMO_USER_ID = 'demo-user'
+/** Who the sample data is signed in as. */
+const DEMO_ME = DEMO_PEOPLE.me.id
 /** How many of each kind are kept, as in the database. */
 const KEEP: Record<BackupKind, number> = { auto: 2, manual: 3 }
 
@@ -36,8 +37,8 @@ interface DemoBackup {
 /**
  * Sample data in this browser's localStorage, seeded so the whole app can be explored without a
  * backend: the demo mode used when no Supabase project is configured, and the guest view of the
- * sign-in page ("Continue as guest"). The two keep their data apart; only who they show the
- * signed-in person as differs.
+ * sign-in page ("Continue as guest"). Both show the same people and expenses, signed in as
+ * Jane Doe, and keep their data apart.
  */
 export class DemoStorage implements Storage {
   readonly mode = 'demo' as const
@@ -52,13 +53,13 @@ export class DemoStorage implements Storage {
 
   constructor(set: SampleSet, seed: Snapshot, backups: DemoBackup[] = []) {
     this.set = SAMPLES[set]
-    this.user = { id: DEMO_USER_ID, email: this.set.cast.me.email }
+    this.user = { id: DEMO_USER_ID, email: DEMO_PEOPLE.me.email }
     this.state = seed
     this.backups = backups
   }
 
   static create(set: SampleSet = 'demo'): DemoStorage {
-    const { key, backupsKey, cast } = SAMPLES[set]
+    const { key, backupsKey } = SAMPLES[set]
     let snapshot: Snapshot | null = null
     let backups: DemoBackup[] = []
     try {
@@ -73,7 +74,7 @@ export class DemoStorage implements Storage {
     } catch {
       snapshot = null
     }
-    const storage = new DemoStorage(set, snapshot ?? demoSnapshot(cast), backups)
+    const storage = new DemoStorage(set, snapshot ?? demoSnapshot(), backups)
     storage.listBackups()
     return storage
   }
@@ -104,12 +105,12 @@ export class DemoStorage implements Storage {
   }
 
   async write(batch: WriteBatch): Promise<Record<string, number>> {
-    // The demo runs as Surya; activity rows are attributed to the signed-in profile, and, as in
+    // The sample runs as Jane; activity rows are attributed to the signed-in profile, and, as in
     // the database, nobody can remove themselves.
     const normalized: WriteBatch = {
       ...batch,
-      activity: batch.activity?.map((a) => ({ ...a, actor_profile_id: a.actor_profile_id ?? DEMO_SURYA })),
-      people_remove: batch.people_remove?.filter((id) => id !== DEMO_SURYA),
+      activity: batch.activity?.map((a) => ({ ...a, actor_profile_id: a.actor_profile_id ?? DEMO_ME })),
+      people_remove: batch.people_remove?.filter((id) => id !== DEMO_ME),
     }
     const before = count(this.state)
     this.state = applyBatch(this.state, normalized)
@@ -121,7 +122,7 @@ export class DemoStorage implements Storage {
   }
 
   async claimProfile(): Promise<string> {
-    return DEMO_SURYA
+    return DEMO_ME
   }
 
   async accessStatus(): Promise<AccessStatus> {
@@ -162,7 +163,7 @@ export class DemoStorage implements Storage {
       if (newest && sameContents(toBackupData(this.state), newest.data)) return null
     }
     const info = this.copy(kind, kind === 'manual' ? (label ?? null) : null)
-    if (kind === 'manual') this.state = applyBatch(this.state, { activity: [makeActivity({ kind: 'backup_created', actor: DEMO_SURYA, detail: { backup_id: info.id } })] })
+    if (kind === 'manual') this.state = applyBatch(this.state, { activity: [makeActivity({ kind: 'backup_created', actor: DEMO_ME, detail: { backup_id: info.id } })] })
     this.persist()
     return info
   }
@@ -184,7 +185,7 @@ export class DemoStorage implements Storage {
     this.copy('manual', 'Before restoring')
     this.state = applyBatch(
       { ...EMPTY_SNAPSHOT, ...fromBackupData(data), backups: this.state.backups },
-      { activity: [makeActivity({ kind: 'backup_restored', actor: DEMO_SURYA, detail: { taken_at: data.taken_at, source: 'stored' } })] },
+      { activity: [makeActivity({ kind: 'backup_restored', actor: DEMO_ME, detail: { taken_at: data.taken_at, source: 'stored' } })] },
     )
     this.persist()
   }
@@ -208,7 +209,7 @@ export class DemoStorage implements Storage {
       kind,
       label,
       created_at: data.taken_at,
-      created_by: DEMO_SURYA,
+      created_by: DEMO_ME,
       size_bytes: new Blob([JSON.stringify(data)]).size,
       expense_count: data.expenses.length,
     }
@@ -229,11 +230,12 @@ export class DemoStorage implements Storage {
 
   /** Forget everything and start over from the sample data. Saved copies are left alone. */
   reset(): void {
-    this.state = demoSnapshot(this.set.cast)
+    this.state = demoSnapshot()
     this.listBackups()
     this.persist()
     for (const path of this.urls.keys()) this.dropUrl(path)
-    void clearReceipts()
+    // Receipt photos go too. Should that storage be blocked, the data still resets.
+    clearReceipts().catch(() => undefined)
     for (const l of this.listeners) l()
   }
 
@@ -272,12 +274,16 @@ function count(s: Snapshot): Record<string, number> {
   }
 }
 
-function demoSnapshot(cast: DemoCast): Snapshot {
-  const { expenses, shares } = buildDemoExpenses(cast)
+function demoSnapshot(): Snapshot {
+  const { expenses, shares } = buildDemoExpenses()
+  const { me, partner, sarah, anya } = DEMO_PEOPLE
+  const now = new Date().toISOString()
+  // Jane has the other three as friends; Surya B has Jane back, as when two members add each other.
   const friendships: Friendship[] = [
-    { profile_id: DEMO_SURYA, friend_id: DEMO_SAHI, created_at: new Date().toISOString() },
-    { profile_id: DEMO_SAHI, friend_id: DEMO_SURYA, created_at: new Date().toISOString() },
-    { profile_id: DEMO_SURYA, friend_id: DEMO_DEV, created_at: new Date().toISOString() },
+    { profile_id: me.id, friend_id: partner.id, created_at: now },
+    { profile_id: partner.id, friend_id: me.id, created_at: now },
+    { profile_id: me.id, friend_id: sarah.id, created_at: now },
+    { profile_id: me.id, friend_id: anya.id, created_at: now },
   ]
   const activity: Activity[] = expenses.map((e) => ({
     id: newId(),
@@ -291,8 +297,8 @@ function demoSnapshot(cast: DemoCast): Snapshot {
   }))
   return {
     ...EMPTY_SNAPSHOT,
-    profiles: buildDemoProfiles(cast),
-    allowedEmails: buildDemoAllowedEmails(cast),
+    profiles: buildDemoProfiles(),
+    allowedEmails: buildDemoAllowedEmails(),
     friendships,
     groups: buildDemoGroups(),
     members: buildDemoMembers(),
