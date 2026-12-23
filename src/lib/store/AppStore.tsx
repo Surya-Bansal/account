@@ -11,6 +11,7 @@ import { emailKey, emailProblem } from '../people'
 import { backupFileName, isBackupDue, parseBackupFile, saveFile } from '../backup'
 import { DemoStorage } from './demoStorage'
 import { createStorage } from './index'
+import { leaveGuest } from './guest'
 import { applyBatch } from './applyBatch'
 import { EMPTY_SNAPSHOT, type AccessStatus, type AuthResult, type AuthUser, type ExpenseInput, type Snapshot, type WriteBatch } from './types'
 
@@ -76,6 +77,8 @@ export interface ImportCommit {
 
 interface AppStoreValue {
   mode: Storage['mode']
+  /** Sample data without an account, from "Continue as guest" on the sign-in page. Nothing reaches a database. */
+  guest: boolean
   status: 'loading' | 'ready' | 'error'
   error: string | null
   user: AuthUser | null
@@ -203,7 +206,7 @@ function recordFor(input: ExpenseInput, actor: string | null, now: string, recei
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const { storage, demo } = useMemo(() => createStorage(), [])
+  const { storage, demo, guest } = useMemo(() => createStorage(), [])
   const [user, setUser] = useState<AuthUser | null>(null)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [error, setError] = useState<string | null>(null)
@@ -320,9 +323,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const signIn = useCallback((email: string, password: string) => storage.signIn(email, password), [storage])
   const signUp = useCallback((email: string, password: string) => storage.signUp(email, password), [storage])
   const signOut = useCallback(async () => {
+    // A guest has no session to end: leaving is simply going back to where they came from.
+    if (guest) return leaveGuest()
     await storage.signOut()
     setData(EMPTY_SNAPSHOT)
-  }, [storage])
+  }, [storage, guest])
 
   const claimProfile = useCallback(
     async (name: string, avatarColor: string, avatarEmoji: string | null) => {
@@ -883,6 +888,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const value: AppStoreValue = {
     mode: storage.mode,
+    guest,
     status,
     error,
     user,

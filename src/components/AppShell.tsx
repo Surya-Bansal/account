@@ -15,7 +15,7 @@ const TABS = [
 ]
 
 export function AppShell() {
-  const { me, mode } = useApp()
+  const { me, mode, guest } = useApp()
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const addTo = addTarget(pathname)
@@ -62,7 +62,7 @@ export function AppShell() {
             </NavLink>
           )}
           <ThemeToggleButton className="mt-1" />
-          {mode === 'demo' && <p className="mt-2 px-2 text-xs text-ink-soft">Demo mode — changes stay in this browser.</p>}
+          {mode === 'demo' && <p className="mt-2 px-2 text-xs text-ink-soft">{guest ? 'Guest — sample data. Changes stay in this browser.' : 'Demo mode — changes stay in this browser.'}</p>}
         </div>
       </aside>
 

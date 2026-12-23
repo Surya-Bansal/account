@@ -17,6 +17,19 @@ export const METHOD_COSTCO = 'a0000000-0000-4000-8000-000000000004'
 export const METHOD_WALMART = 'a0000000-0000-4000-8000-000000000005'
 export const METHOD_ROGERS = 'a0000000-0000-4000-8000-000000000006'
 
+/**
+ * Who the sample data is shown as: the person signed in. The local demo and the guest view of
+ * the sign-in page share everything else — the same ids, people and expenses.
+ */
+export interface DemoCast {
+  me: { name: string; email: string }
+}
+export const DEMO_CAST: DemoCast = { me: { name: 'Surya', email: 'surya@example.com' } }
+/** "Continue as guest" opens the sample as this person. */
+export const GUEST_CAST: DemoCast = { me: { name: 'Jane Doe', email: 'jane@example.com' } }
+
+const firstName = (cast: DemoCast): string => cast.me.name.trim().split(/\s+/)[0]!
+
 const DAY_MS = 24 * 60 * 60 * 1000
 
 const at = (daysAgo: number, hour = 18) => `${addDays(todayISO(), -daysAgo)}T${String(hour).padStart(2, '0')}:${String((daysAgo * 7) % 60).padStart(2, '0')}:00.000Z`
@@ -29,22 +42,22 @@ function daysAgoOn(monthsBack: number, day: number): number {
 }
 
 /**
- * Sample data for demo mode. Every person, expense and amount here is invented for the demo —
- * it must stay that way, because this file ships in the public app bundle.
+ * Sample data for demo mode and for guests. Every person, expense and amount here is invented
+ * for the demo — it must stay that way, because this file ships in the public app bundle.
  */
-export function buildDemoProfiles(): Profile[] {
+export function buildDemoProfiles(cast: DemoCast = DEMO_CAST): Profile[] {
   return [
-    { id: DEMO_SURYA, user_id: 'demo-user', name: 'Surya', email: 'surya@example.com', avatar_color: '#3b82f6', avatar_emoji: null, default_currency: 'CAD', created_by: null, archived_at: null, created_at: at(400) },
+    { id: DEMO_SURYA, user_id: 'demo-user', name: cast.me.name, email: cast.me.email, avatar_color: '#3b82f6', avatar_emoji: null, default_currency: 'CAD', created_by: null, archived_at: null, created_at: at(400) },
     { id: DEMO_SAHI, user_id: 'demo-user-2', name: 'Sahi', email: 'sahi@example.com', avatar_color: '#ec4899', avatar_emoji: null, default_currency: 'CAD', created_by: null, archived_at: null, created_at: at(400) },
     { id: DEMO_DEV, user_id: null, name: 'Dev', email: null, avatar_color: '#10b981', avatar_emoji: null, default_currency: 'CAD', created_by: DEMO_SURYA, archived_at: null, created_at: at(300) },
   ]
 }
 
 /** The two sample accounts may sign in; Dev is only a friend. */
-export function buildDemoAllowedEmails(): AllowedEmail[] {
+export function buildDemoAllowedEmails(cast: DemoCast = DEMO_CAST): AllowedEmail[] {
   return [
     { email: 'sahi@example.com', name: 'Sahi', avatar_color: '#ec4899', avatar_emoji: null, default_currency: 'CAD' },
-    { email: 'surya@example.com', name: 'Surya', avatar_color: '#3b82f6', avatar_emoji: null, default_currency: 'CAD' },
+    { email: cast.me.email, name: cast.me.name, avatar_color: '#3b82f6', avatar_emoji: null, default_currency: 'CAD' },
   ]
 }
 
@@ -82,7 +95,7 @@ export function buildDemoBudgets(): Budget[] {
 
 type Seed = [daysAgo: number, description: string, category: string, dollars: number, payer: string, group: string | null, owedBy: Record<string, number> | null, method?: string]
 
-// [days ago, description, category, amount, payer, group, custom split (owed dollars per person), how it was paid]
+// [days ago, description ({me} is the signed-in person's first name), category, amount, payer, group, custom split (owed dollars per person), how it was paid]
 const SEED: Seed[] = [
   [2, 'Grocery run', 'Groceries', 96.4, DEMO_SURYA, DEMO_HOME, null, METHOD_PC],
   [3, 'Pharmacy', 'Pharmacy', 18.75, DEMO_SAHI, DEMO_HOME, null, METHOD_SCOTIA],
@@ -110,7 +123,7 @@ const SEED: Seed[] = [
   [66, 'Dev paid Sahi', 'Payment', 60, DEMO_DEV, DEMO_TRIP, { [DEMO_SAHI]: 60 }],
   [25, 'Concert tickets', 'Entertainment - Other', 90, DEMO_SURYA, null, { [DEMO_DEV]: 45 }, METHOD_ROGERS],
   [49, 'Birthday dinner', 'Dining out', 72, DEMO_DEV, null, { [DEMO_SURYA]: 36 }],
-  [64, 'Dev paid Surya', 'Payment', 45, DEMO_DEV, null, { [DEMO_SURYA]: 45 }],
+  [64, 'Dev paid {me}', 'Payment', 45, DEMO_DEV, null, { [DEMO_SURYA]: 45 }],
 ]
 
 // Regular monthly bills, one of each per month for the last seven months, so the Overview has
@@ -132,11 +145,12 @@ for (let monthsBack = 0; monthsBack < 7; monthsBack++) {
   }
 }
 
-export function buildDemoExpenses(): { expenses: Expense[]; shares: ExpenseShare[] } {
+export function buildDemoExpenses(cast: DemoCast = DEMO_CAST): { expenses: Expense[]; shares: ExpenseShare[] } {
   const expenses: Expense[] = []
   const shares: ExpenseShare[] = []
-  for (const [daysAgo, description, category, dollars, payer, group, owed, method] of SEED) {
+  for (const [daysAgo, text, category, dollars, payer, group, owed, method] of SEED) {
     const id = newId()
+    const description = text.replace('{me}', firstName(cast))
     const date = addDays(todayISO(), -daysAgo)
     const createdAt = at(daysAgo)
     const isPayment = category === 'Payment'

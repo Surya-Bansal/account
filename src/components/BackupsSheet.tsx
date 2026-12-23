@@ -10,7 +10,7 @@ import { Button, Sheet } from './ui'
  * a file. Weekly copies are made by the app itself; this is where they are managed.
  */
 export function BackupsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { backups, backupDue, mode, createBackup, restoreBackup, downloadBackup, restoreFromFile, toast } = useApp()
+  const { backups, backupDue, mode, guest, createBackup, restoreBackup, downloadBackup, restoreFromFile, toast } = useApp()
   /** What is in progress: making a copy, or the id of the copy being put back or saved. */
   const [busy, setBusy] = useState<'create' | string | null>(null)
   /** The stored copy that is about to be put back. */
@@ -142,7 +142,7 @@ export function BackupsSheet({ open, onClose }: { open: boolean; onClose: () => 
           <Note>Receipt photos are not included in copies. They stay where they are, and a photo deleted since the copy does not come back.</Note>
           <Note>
             {mode === 'demo'
-              ? 'In demo mode copies live only in this browser.'
+              ? (guest ? 'As a guest, copies live only in this browser.' : 'In demo mode copies live only in this browser.')
               : 'A copy kept inside the database cannot help if the whole Supabase project is ever lost. Save a file now and then, and keep it somewhere other than this device.'}
           </Note>
         </ul>

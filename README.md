@@ -28,6 +28,8 @@ Built to live at `account.mydietlog.com`.
   with; then there are four ways to split: equal, exact, percent, shares.
 - **Search and filters** — by name, category, way of paying, group, who paid, date and amount.
   Shortcuts: `>100`, `<50`, `#groceries`.
+- **Continue as guest** — the sign-in page offers a look around with sample data, as Jane Doe;
+  nothing a guest does touches an account.
 - **Export to Excel** — one workbook with every expense plus month-by-category and
   month-by-way-of-paying sheets.
 - **Import** — bring in an expense history from another app's CSV export, as your household's own
@@ -48,6 +50,11 @@ npm run dev
 
 Open the address it prints. With no Supabase settings the app runs in **demo mode** with sample
 data that lives only in your browser.
+
+On a site with accounts, the sign-in page has **Continue as guest**: the same app with sample
+data, signed in as Jane Doe. It lasts for that tab, nothing a guest does touches an account or
+the database, and what they change stays in that browser. **Settings → Sign out** leaves the
+sample data again.
 
 ## Connect your Supabase project
 

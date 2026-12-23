@@ -1,18 +1,30 @@
 import type { Activity, BackupInfo, BackupKind, Friendship } from '../types'
 import { EMPTY_SNAPSHOT, type AccessStatus, type AuthResult, type AuthUser, type Snapshot, type Storage, type WriteBatch } from './types'
 import { applyBatch } from './applyBatch'
-import { DEMO_SAHI, DEMO_SURYA, DEMO_DEV, buildDemoAllowedEmails, buildDemoBudgets, buildDemoExpenses, buildDemoGroups, buildDemoMembers, buildDemoPaymentMethods, buildDemoProfiles, buildDemoRules } from './demoSeed'
+import { DEMO_SAHI, DEMO_SURYA, DEMO_DEV, DEMO_CAST, GUEST_CAST, buildDemoAllowedEmails, buildDemoBudgets, buildDemoExpenses, buildDemoGroups, buildDemoMembers, buildDemoPaymentMethods, buildDemoProfiles, buildDemoRules, type DemoCast } from './demoSeed'
 import { newId } from '../id'
 import { makeActivity } from '../activity'
 import { BACKUP_EVERY_MS, fromBackupData, sameContents, toBackupData, type BackupData } from '../backup'
 import { clearReceipts, getReceipt, putReceipt, removeReceipt } from './idbReceipts'
 
-// Bumped whenever the saved shape changes, so an older browser's sample data is replaced instead of crashing.
-const STORAGE_KEY = 'accounts.demo.v5'
-/** Saved copies are kept apart from the data, so resetting the sample data need not touch them. */
-const BACKUPS_KEY = 'accounts.demo.backups'
+interface Sample {
+  /** Bumped whenever the saved shape changes, so an older browser's sample data is replaced instead of crashing. */
+  key: string
+  /** Saved copies are kept apart from the data, so resetting the sample data need not touch them. */
+  backupsKey: string
+  cast: DemoCast
+}
+
+/** The two sets of sample data: the local demo (no project configured) and the guest view of the sign-in page. */
+const SAMPLES = {
+  demo: { key: 'accounts.demo.v5', backupsKey: 'accounts.demo.backups', cast: DEMO_CAST },
+  guest: { key: 'accounts.guest.v1', backupsKey: 'accounts.guest.backups', cast: GUEST_CAST },
+} as const satisfies Record<string, Sample>
+export type SampleSet = keyof typeof SAMPLES
+
 const RECEIPT_PREFIX = 'demo:'
-const DEMO_USER: AuthUser = { id: 'demo-user', email: 'surya@example.com' }
+/** The sign-in the sample data knows, shared by both sets: it is what joins the person to "their" profile. */
+const DEMO_USER_ID = 'demo-user'
 /** How many of each kind are kept, as in the database. */
 const KEEP: Record<BackupKind, number> = { auto: 2, manual: 3 }
 
@@ -22,11 +34,15 @@ interface DemoBackup {
 }
 
 /**
- * Demo mode: used when no Supabase project is configured. Everything lives in this browser's
- * localStorage, seeded with sample data, so the whole app can be explored without a backend.
+ * Sample data in this browser's localStorage, seeded so the whole app can be explored without a
+ * backend: the demo mode used when no Supabase project is configured, and the guest view of the
+ * sign-in page ("Continue as guest"). The two keep their data apart; only who they show the
+ * signed-in person as differs.
  */
 export class DemoStorage implements Storage {
   readonly mode = 'demo' as const
+  private set: Sample
+  private user: AuthUser
   private state: Snapshot
   private listeners = new Set<() => void>()
   /** Object URLs already handed out, so a receipt is not decoded again for every render. */
@@ -34,37 +50,40 @@ export class DemoStorage implements Storage {
   /** Saved copies, newest first. */
   private backups: DemoBackup[]
 
-  constructor(seed: Snapshot, backups: DemoBackup[] = []) {
+  constructor(set: SampleSet, seed: Snapshot, backups: DemoBackup[] = []) {
+    this.set = SAMPLES[set]
+    this.user = { id: DEMO_USER_ID, email: this.set.cast.me.email }
     this.state = seed
     this.backups = backups
   }
 
-  static create(): DemoStorage {
+  static create(set: SampleSet = 'demo'): DemoStorage {
+    const { key, backupsKey, cast } = SAMPLES[set]
     let snapshot: Snapshot | null = null
     let backups: DemoBackup[] = []
     try {
-      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null
       if (raw) {
         const parsed = JSON.parse(raw) as Snapshot
         if (Array.isArray(parsed.profiles) && Array.isArray(parsed.expenses) && Array.isArray(parsed.paymentMethods) && Array.isArray(parsed.budgets) && Array.isArray(parsed.allowedEmails) && Array.isArray(parsed.backups)) snapshot = parsed
       }
-      const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(BACKUPS_KEY) : null
+      const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(backupsKey) : null
       const parsedBackups = saved ? (JSON.parse(saved) as DemoBackup[]) : []
       if (Array.isArray(parsedBackups) && parsedBackups.every((b) => b?.info && Array.isArray(b.data?.expenses))) backups = parsedBackups
     } catch {
       snapshot = null
     }
-    const storage = new DemoStorage(snapshot ?? demoSnapshot(), backups)
+    const storage = new DemoStorage(set, snapshot ?? demoSnapshot(cast), backups)
     storage.listBackups()
     return storage
   }
 
   async getSession(): Promise<AuthUser | null> {
-    return DEMO_USER
+    return this.user
   }
 
   onSessionChange(cb: (user: AuthUser | null) => void): () => void {
-    cb(DEMO_USER)
+    cb(this.user)
     return () => undefined
   }
 
@@ -94,7 +113,7 @@ export class DemoStorage implements Storage {
     }
     const before = count(this.state)
     this.state = applyBatch(this.state, normalized)
-    persist(this.state)
+    this.persist()
     const after = count(this.state)
     const delta: Record<string, number> = {}
     for (const k of Object.keys(after) as (keyof Snapshot)[]) delta[k] = (after[k] ?? 0) - (before[k] ?? 0)
@@ -144,7 +163,7 @@ export class DemoStorage implements Storage {
     }
     const info = this.copy(kind, kind === 'manual' ? (label ?? null) : null)
     if (kind === 'manual') this.state = applyBatch(this.state, { activity: [makeActivity({ kind: 'backup_created', actor: DEMO_SURYA, detail: { backup_id: info.id } })] })
-    persist(this.state)
+    this.persist()
     return info
   }
 
@@ -167,7 +186,7 @@ export class DemoStorage implements Storage {
       { ...EMPTY_SNAPSHOT, ...fromBackupData(data), backups: this.state.backups },
       { activity: [makeActivity({ kind: 'backup_restored', actor: DEMO_SURYA, detail: { taken_at: data.taken_at, source: 'stored' } })] },
     )
-    persist(this.state)
+    this.persist()
   }
 
   /** Keeps the data, the saved copies and what the app shows saying the same thing. */
@@ -175,7 +194,7 @@ export class DemoStorage implements Storage {
     // Copies are stored in the order they were made, newest last.
     this.state = { ...this.state, backups: [...this.backups].reverse().map((b) => b.info) }
     try {
-      localStorage.setItem(BACKUPS_KEY, JSON.stringify(this.backups))
+      localStorage.setItem(this.set.backupsKey, JSON.stringify(this.backups))
     } catch {
       // Storage full or blocked: the copies last as long as the page is open.
     }
@@ -210,12 +229,20 @@ export class DemoStorage implements Storage {
 
   /** Forget everything and start over from the sample data. Saved copies are left alone. */
   reset(): void {
-    this.state = demoSnapshot()
+    this.state = demoSnapshot(this.set.cast)
     this.listBackups()
-    persist(this.state)
+    this.persist()
     for (const path of this.urls.keys()) this.dropUrl(path)
     void clearReceipts()
     for (const l of this.listeners) l()
+  }
+
+  private persist(): void {
+    try {
+      localStorage.setItem(this.set.key, JSON.stringify(this.state))
+    } catch {
+      // Storage full or blocked: the session keeps working in memory.
+    }
   }
 
   private dropUrl(path: string): void {
@@ -245,16 +272,8 @@ function count(s: Snapshot): Record<string, number> {
   }
 }
 
-function persist(state: Snapshot): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
-  } catch {
-    // Storage full or blocked: the session keeps working in memory.
-  }
-}
-
-function demoSnapshot(): Snapshot {
-  const { expenses, shares } = buildDemoExpenses()
+function demoSnapshot(cast: DemoCast): Snapshot {
+  const { expenses, shares } = buildDemoExpenses(cast)
   const friendships: Friendship[] = [
     { profile_id: DEMO_SURYA, friend_id: DEMO_SAHI, created_at: new Date().toISOString() },
     { profile_id: DEMO_SAHI, friend_id: DEMO_SURYA, created_at: new Date().toISOString() },
@@ -272,8 +291,8 @@ function demoSnapshot(): Snapshot {
   }))
   return {
     ...EMPTY_SNAPSHOT,
-    profiles: buildDemoProfiles(),
-    allowedEmails: buildDemoAllowedEmails(),
+    profiles: buildDemoProfiles(cast),
+    allowedEmails: buildDemoAllowedEmails(cast),
     friendships,
     groups: buildDemoGroups(),
     members: buildDemoMembers(),

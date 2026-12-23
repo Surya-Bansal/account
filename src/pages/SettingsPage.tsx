@@ -22,7 +22,7 @@ const METHOD_COLORS = ['#64748b', '#dc2626', '#ea580c', '#f59e0b', '#16a34a', '#
 const KIND_LABEL: Record<PaymentKind, string> = { cash: 'Cash', card: 'Card' }
 
 export default function SettingsPage() {
-  const { me, user, mode, data, backups, signOut, resetDemo, updateMyProfile, toast, sharesOf } = useApp()
+  const { me, user, mode, guest, data, backups, signOut, resetDemo, updateMyProfile, toast, sharesOf } = useApp()
   const [params] = useSearchParams()
   // Links from the Overview can ask for one of the managers to open straight away.
   const section = params.get('section')
@@ -63,7 +63,7 @@ export default function SettingsPage() {
         <Avatar profile={me} size="lg" />
         <div className="min-w-0 flex-1">
           <div className="truncate text-lg font-bold">{me.name}</div>
-          <div className="truncate text-sm text-ink-soft">{mode === 'demo' ? 'Demo profile' : (user?.email ?? me.email ?? 'Household member')}</div>
+          <div className="truncate text-sm text-ink-soft">{mode === 'demo' ? (guest ? 'Guest · sample data' : 'Demo profile') : (user?.email ?? me.email ?? 'Household member')}</div>
         </div>
         <Button variant="secondary" size="sm" onClick={() => setEditOpen(true)}>
           <Pencil size={15} /> Edit
@@ -91,13 +91,28 @@ export default function SettingsPage() {
       </div>
 
       {mode === 'demo' ? (
-        <section className="mt-4 rounded-2xl bg-amber-50 p-5">
-          <h3 className="font-semibold text-amber-900">Demo mode</h3>
-          <p className="mt-1 text-sm text-amber-800">No Supabase project is configured, so this sample data lives only in this browser. Connect Supabase (see the README) and your real expenses will sync between you.</p>
-          <Button variant="secondary" size="sm" className="mt-3" onClick={() => { resetDemo(); toast('Demo data reset', 'success') }}>
-            <RotateCcw size={15} /> Reset demo data
-          </Button>
-        </section>
+        guest ? (
+          <section className="mt-4 rounded-2xl bg-amber-50 p-5">
+            <h3 className="font-semibold text-amber-900">Guest</h3>
+            <p className="mt-1 text-sm text-amber-800">You are looking around with sample data. What you change stays in this browser and never touches an account.</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button variant="secondary" size="sm" onClick={() => { resetDemo(); toast('Sample data reset', 'success') }}>
+                <RotateCcw size={15} /> Reset sample data
+              </Button>
+              <Button variant="secondary" size="sm" onClick={() => void signOut()}>
+                <LogOut size={15} /> Sign out
+              </Button>
+            </div>
+          </section>
+        ) : (
+          <section className="mt-4 rounded-2xl bg-amber-50 p-5">
+            <h3 className="font-semibold text-amber-900">Demo mode</h3>
+            <p className="mt-1 text-sm text-amber-800">No Supabase project is configured, so this sample data lives only in this browser. Connect Supabase (see the README) and your real expenses will sync between you.</p>
+            <Button variant="secondary" size="sm" className="mt-3" onClick={() => { resetDemo(); toast('Demo data reset', 'success') }}>
+              <RotateCcw size={15} /> Reset demo data
+            </Button>
+          </section>
+        )
       ) : (
         <>
           <p className="mt-4 flex items-center gap-2 px-1 text-xs text-ink-soft">
