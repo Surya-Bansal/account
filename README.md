@@ -56,6 +56,9 @@ sample data, signed in as Jane Doe. It lasts for that tab, nothing a guest does 
 account or the database, and what they change stays in that browser. **Settings → Sign out**
 leaves the sample data again, and **Settings → Reset sample data** starts it over.
 
+No account can be made with sample data, so **People → Add person** offers only *Expenses only*
+there: *Can sign in* and *Invite to sign in* are shown but marked unavailable.
+
 The sample is a year in the life of four invented people. Jane Doe shares a home with Surya B;
 Sarah H, who is invited but has not signed up, and Anya Z, who is on expenses only, share a
 camping trip, a ski weekend and a monthly dinner club with them. There is rent of $1,000 a month,

@@ -7,7 +7,7 @@ import { fromCents } from '../money'
 import { newId, nowISO } from '../id'
 import { todayISO } from '../dates'
 import { indexShares } from '../derive'
-import { emailKey, emailProblem } from '../people'
+import { INVITES_UNAVAILABLE, emailKey, emailProblem } from '../people'
 import { backupFileName, isBackupDue, parseBackupFile, saveFile } from '../backup'
 import { DemoStorage } from './demoStorage'
 import { createStorage } from './index'
@@ -470,6 +470,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const inviteMember = useCallback(
     async (input: InviteInput) => {
       if (!me) throw new Error('Sign in first.')
+      // No account can be made with sample data, so there is nobody to invite.
+      if (demo) throw new Error(INVITES_UNAVAILABLE)
       const email = emailKey(input.email)
       const problem = emailProblem(email)
       if (problem) throw new Error(problem)
@@ -512,7 +514,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       })
       return saved ? { ...person, email } : null
     },
-    [me, data.profiles, commit],
+    [me, demo, data.profiles, commit],
   )
 
   const cancelInvite = useCallback(

@@ -18,11 +18,13 @@ const STATUS_TONE: Record<PersonStatus, 'blue' | 'green' | 'amber' | 'gray'> = {
  * someone off it and out of every group, while everything they paid or owe is kept.
  */
 export default function PeoplePage() {
-  const { data, me, sharesOf, toast, restorePerson, addFriend } = useApp()
+  const { data, me, sharesOf, toast, restorePerson, addFriend, mode } = useApp()
   const [addOpen, setAddOpen] = useState(false)
   const [inviteOpen, setInviteOpen] = useState(false)
   const [inviting, setInviting] = useState<Profile | null>(null)
   const [openKey, setOpenKey] = useState<string | null>(null)
+  // No account can be made with sample data, so nobody can be invited to sign in there.
+  const canInvite = mode !== 'demo'
 
   const people = useMemo(() => (me ? peopleRows(data, me.id) : []), [data, me])
   const removed = useMemo(() => data.profiles.filter((p) => p.archived_at).sort((a, b) => ((a.archived_at ?? '') < (b.archived_at ?? '') ? 1 : -1)), [data.profiles])
@@ -63,7 +65,15 @@ export default function PeoplePage() {
         </span>
         <div className="min-w-0 text-sm leading-6">
           <p>
-            <span className="font-semibold">Add</span> someone for expenses only — just a name, no e-mail and no sign-in — or <span className="font-semibold">invite</span> them to sign in.{' '}
+            <span className="font-semibold">Add</span> someone for expenses only — just a name, no e-mail and no sign-in
+            {canInvite ? (
+              <>
+                {' '}
+                — or <span className="font-semibold">invite</span> them to sign in.
+              </>
+            ) : (
+              '. Inviting people to sign in is not available with sample data.'
+            )}{' '}
             <span className="font-semibold">Remove</span> someone and they can no longer sign in or see this household’s expenses; nothing they paid or owe is deleted.
           </p>
         </div>
@@ -127,6 +137,7 @@ export default function PeoplePage() {
 
       <AddPersonSheet
         open={addOpen}
+        canInvite={canInvite}
         onClose={() => setAddOpen(false)}
         onInvite={() => {
           setAddOpen(false)
@@ -155,9 +166,10 @@ export default function PeoplePage() {
 
 /** Everything about one person, with what can be done for them. */
 function PersonSheet({ personKey, onClose, onInvite }: { personKey: string; onClose: () => void; onInvite: (friend: Profile) => void }) {
-  const { me, data, sharesOf, toast, cancelInvite, removePerson, restorePerson } = useApp()
+  const { me, data, sharesOf, toast, cancelInvite, removePerson, restorePerson, mode } = useApp()
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
+  const canInvite = mode !== 'demo'
   const row = useMemo(() => (me ? peopleRows(data, me.id).find((r) => r.key === personKey) ?? null : null), [data, me, personKey])
   const profile = row?.profile ?? data.profiles.find((p) => p.id === personKey) ?? null
   const removedProfile = !row && profile?.archived_at ? profile : null
@@ -260,11 +272,14 @@ function PersonSheet({ personKey, onClose, onInvite }: { personKey: string; onCl
 
         {status === 'friend' && profile && !confirming && (
           <>
-            <p className="text-sm leading-6 text-ink-soft">You track expenses with them here, without them signing in. Invite them if they should use the app themselves.</p>
+            <p className="text-sm leading-6 text-ink-soft">
+              {canInvite ? 'You track expenses with them here, without them signing in. Invite them if they should use the app themselves.' : 'You track expenses with them here, without them signing in.'}
+            </p>
             <div className="space-y-2">
-              <Button full disabled={busy} onClick={() => onInvite(profile)}>
+              <Button full disabled={busy || !canInvite} onClick={() => onInvite(profile)}>
                 <Send size={16} /> Invite to sign in
               </Button>
+              {!canInvite && <p className="text-center text-xs text-ink-soft">Not available with sample data</p>}
               <Button variant="danger" full disabled={busy} onClick={() => setConfirming(true)}>
                 Remove from household
               </Button>
@@ -309,9 +324,10 @@ function PersonSheet({ personKey, onClose, onInvite }: { personKey: string; onCl
 
 /**
  * Adding someone starts with one question: can they sign in, or are they only here for expenses?
- * The first opens the invitation; the second needs nothing but a name.
+ * The first opens the invitation; the second needs nothing but a name. With sample data nobody
+ * can sign in, so the first is shown but not offered.
  */
-function AddPersonSheet({ open, onClose, onInvite, onAdd }: { open: boolean; onClose: () => void; onInvite: () => void; onAdd: (name: string) => Promise<boolean> }) {
+function AddPersonSheet({ open, canInvite, onClose, onInvite, onAdd }: { open: boolean; canInvite: boolean; onClose: () => void; onInvite: () => void; onAdd: (name: string) => Promise<boolean> }) {
   const [nameOnly, setNameOnly] = useState(false)
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
@@ -350,12 +366,18 @@ function AddPersonSheet({ open, onClose, onInvite, onAdd }: { open: boolean; onC
       }
     >
       {nameOnly ? (
-        <Field label="Name" hint="They appear in expenses and groups like anyone else, but have no sign-in and need no e-mail. You can invite them later.">
+        <Field label="Name" hint={canInvite ? 'They appear in expenses and groups like anyone else, but have no sign-in and need no e-mail. You can invite them later.' : 'They appear in expenses and groups like anyone else, but have no sign-in and need no e-mail.'}>
           <input autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void submit()} className={inputClass} placeholder="e.g. Sam" maxLength={40} />
         </Field>
       ) : (
         <div className="space-y-3">
-          <Choice icon={<MailCheck size={22} />} title="Can sign in" text="They get their own sign-in with their e-mail, and see everything you see." onClick={onInvite} />
+          <Choice
+            icon={<MailCheck size={22} />}
+            title="Can sign in"
+            text={canInvite ? 'They get their own sign-in with their e-mail, and see everything you see.' : 'Not available with sample data: no account can be made here.'}
+            onClick={onInvite}
+            disabled={!canInvite}
+          />
           <Choice icon={<Wallet size={22} />} title="Expenses only" text="Just a name — no e-mail, no sign-in. For anyone you share expenses with: a roommate, a child, a guest." onClick={() => setNameOnly(true)} />
         </div>
       )}
@@ -363,9 +385,9 @@ function AddPersonSheet({ open, onClose, onInvite, onAdd }: { open: boolean; onC
   )
 }
 
-function Choice({ icon, title, text, onClick }: { icon: ReactNode; title: string; text: string; onClick: () => void }) {
+function Choice({ icon, title, text, onClick, disabled = false }: { icon: ReactNode; title: string; text: string; onClick: () => void; disabled?: boolean }) {
   return (
-    <button type="button" onClick={onClick} className="flex w-full cursor-pointer items-start gap-4 rounded-2xl bg-gray-50 p-4 text-left transition-colors hover:bg-gray-100">
+    <button type="button" onClick={onClick} disabled={disabled} className="flex w-full items-start gap-4 rounded-2xl bg-gray-50 p-4 text-left transition-colors enabled:cursor-pointer enabled:hover:bg-gray-100 disabled:opacity-60">
       <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-surface text-brand-ink shadow-sm">{icon}</span>
       <span className="min-w-0">
         <span className="block font-semibold">{title}</span>

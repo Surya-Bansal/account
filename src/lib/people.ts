@@ -12,6 +12,9 @@ export const STATUS_LABEL: Record<PersonStatus, string> = {
   removed: 'Removed',
 }
 
+/** Why nobody can be invited to sign in while the app runs on sample data: no account can be made there. */
+export const INVITES_UNAVAILABLE = 'Inviting someone to sign in is not available with sample data.'
+
 /** E-mail addresses are compared and stored trimmed and in lower case, as the database does. */
 export function emailKey(email: string | null | undefined): string {
   return (email ?? '').trim().toLowerCase()
